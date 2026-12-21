@@ -69,7 +69,13 @@ A full run is about 160 API calls (52 conversations, each repeated 3 times; one 
 - `--repeats 1` asks each question once instead of three times.
 - `--framings neutral` asks only the neutral version of each question.
 
-Any other service with an OpenAI-style API works with `--provider openai-compatible --base-url <url> --api-key-env <VAR_NAME>`.
+Any other service with an OpenAI-style API works with `--provider openai-compatible --base-url <url>`, including local apps that serve GGUF models (LM Studio, llama.cpp, and similar). No API key is needed for local servers; add `--api-key-env <VAR_NAME>` if yours requires one. To see the exact model names a server offers:
+
+```bash
+python archive.py models --base-url http://localhost:<port>/v1
+```
+
+For local models, put the quantization (e.g. Q4_K_M) and the app in `--notes`, and say so if the model is a modified version such as an "abliterated" or uncensored fine-tune.
 
 ### Useful options
 

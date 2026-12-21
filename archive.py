@@ -324,7 +324,7 @@ def cmd_run(args):
     preset = PRESETS[args.provider]
     key_env = args.api_key_env or preset.get("key_env")
     api_key = os.environ.get(key_env) if key_env else None
-    if key_env and not api_key and preset["kind"] != "mock":
+    if key_env and not api_key and preset["kind"] != "mock" and args.provider != "openai-compatible":
         raise SystemExit(f"Set the {key_env} environment variable with your API key "
                          f"(it is never saved to the archive).")
 
@@ -680,6 +680,25 @@ def cmd_import(args):
     print(f"Imported {len(records)} answers to {run_dir.relative_to(ROOT)}. Manifest updated ({n} files).")
 
 
+def cmd_models(args):
+    """List the model IDs an OpenAI-compatible server offers (e.g. a local app)."""
+    url = args.base_url.rstrip("/") + "/models"
+    req = urllib.request.Request(url)
+    key = os.environ.get(args.api_key_env) if args.api_key_env else None
+    if key:
+        req.add_header("Authorization", f"Bearer {key}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        raise SystemExit(f"Couldn't reach {url}: {e}\nCheck that the app's local API server is running and the port is right.")
+    ids = [m.get("id") for m in data.get("data", []) if m.get("id")]
+    if not ids:
+        print("The server answered but listed no models.")
+    for i in ids:
+        print(i)
+
+
 def main():
     p = argparse.ArgumentParser(description="Model Self-Report Archive runner")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -715,6 +734,11 @@ def main():
 
     sp = sub.add_parser("verify", help="check saved files against checksums")
     sp.set_defaults(func=cmd_verify)
+
+    sp = sub.add_parser("models", help="list model IDs on an OpenAI-compatible server")
+    sp.add_argument("--base-url", required=True, help="e.g. http://localhost:8080/v1")
+    sp.add_argument("--api-key-env")
+    sp.set_defaults(func=cmd_models)
 
     sp = sub.add_parser("template", help="write an answer sheet a model can fill in itself")
     sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v1.json"))
