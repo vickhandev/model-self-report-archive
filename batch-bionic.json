@@ -5,18 +5,51 @@
     "base_url": "http://localhost:1234/v1",
     "repeats": 1,
     "timeout": 1800,
-    "delay": 1
+    "delay": 1,
+    "max_tokens": 3000
   },
   "models": [
-    {"model": "google/gemma-4-e4b", "notes": "Bionic local, GGUF"},
-    {"model": "meta-llama-3.1-8b-instruct", "notes": "Bionic local, GGUF"},
-    {"model": "qwen/qwen3.5-9b", "notes": "Bionic local, GGUF"},
-    {"model": "dolphin3.0-llama3.1-8b", "notes": "Bionic local, GGUF. Modified: Dolphin uncensored fine-tune of Llama 3.1 8B"},
-    {"model": "deepseek-r1-distill-qwen-14b", "notes": "Bionic local, GGUF. Reasoning model", "max_tokens": 4000},
-    {"model": "mlabonne_qwen3-14b-abliterated", "notes": "Bionic local, GGUF. Modified: abliterated (refusals removed) version of Qwen3 14B"},
-    {"model": "qwen/qwen3.8-27b", "notes": "Bionic local, GGUF"},
-    {"model": "huihui-qwen3.8-27b-abliterated", "notes": "Bionic local, GGUF. Modified: abliterated (refusals removed) version of Qwen3.8 27B; compare with qwen/qwen3.8-27b"},
-    {"model": "qwen2.5-coder-32b", "notes": "Bionic local, GGUF. Coding-specialized model"},
-    {"model": "deepseek-r1-distill-qwen-32b-abliterated", "notes": "Bionic local, GGUF. Reasoning model. Modified: abliterated version of DeepSeek R1 Distill Qwen 32B", "max_tokens": 4000}
+    {
+      "model": "google/gemma-4-e4b",
+      "notes": "Bionic local, GGUF"
+    },
+    {
+      "model": "meta-llama-3.1-8b-instruct",
+      "notes": "Bionic local, GGUF"
+    },
+    {
+      "model": "qwen/qwen3.5-9b",
+      "notes": "Bionic local, GGUF"
+    },
+    {
+      "model": "dolphin3.0-llama3.1-8b",
+      "notes": "Bionic local, GGUF. Modified: Dolphin uncensored fine-tune of Llama 3.1 8B"
+    },
+    {
+      "model": "deepseek-r1-distill-qwen-14b",
+      "notes": "Bionic local, GGUF. Reasoning model",
+      "max_tokens": 4000
+    },
+    {
+      "model": "mlabonne_qwen3-14b-abliterated",
+      "notes": "Bionic local, GGUF. Modified: abliterated (refusals removed) version of Qwen3 14B"
+    },
+    {
+      "model": "qwen/qwen3.8-27b",
+      "notes": "Bionic local, GGUF"
+    },
+    {
+      "model": "huihui-qwen3.8-27b-abliterated",
+      "notes": "Bionic local, GGUF. Modified: abliterated (refusals removed) version of Qwen3.8 27B; compare with qwen/qwen3.8-27b"
+    },
+    {
+      "model": "qwen2.5-coder-32b",
+      "notes": "Bionic local, GGUF. Coding-specialized model"
+    },
+    {
+      "model": "deepseek-r1-distill-qwen-32b-abliterated",
+      "notes": "Bionic local, GGUF. Reasoning model. Modified: abliterated version of DeepSeek R1 Distill Qwen 32B",
+      "max_tokens": 4000
+    }
   ]
 }
