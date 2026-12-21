@@ -1,0 +1,59 @@
+name: Check submission
+
+# Runs on every pull request. Confirms the checksums match and that the
+# pull request only adds new interview data, without editing or deleting
+# answers already in the archive.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify checksums
+        run: python archive.py verify
+      - name: Check that existing data was not changed
+        run: |
+          base="origin/${{ github.base_ref }}"
+          changed=$(git diff --name-status "$base"...HEAD -- data/ protocol/ \
+                    | grep -v -E '^A\s' \
+                    | grep -v -E '\sdata/manifest\.json$' || true)
+          if [ -n "$changed" ]; then
+            echo "This pull request edits or deletes existing archive files:"
+            echo "$changed"
+            echo ""
+            echo "Interview data must never be edited after it is recorded,"
+            echo "and published protocol versions must not change."
+            echo "Please add a new run instead. If this change is intentional,"
+            echo "a maintainer can review it by hand."
+            exit 1
+          fi
+          echo "Only new files were added. Good."
+      - name: Check new runs have the required files
+        run: |
+          python - <<'EOF'
+          import json, pathlib, sys
+          bad = []
+          for meta in pathlib.Path("data").glob("*/*/meta.json"):
+              run = meta.parent
+              m = json.loads(meta.read_text())
+              if not (run / "responses.jsonl").exists():
+                  bad.append(f"{run}: missing responses.jsonl")
+              for key in ("model_requested", "provider", "protocol_id", "protocol_version", "started"):
+                  if not m.get(key):
+                      bad.append(f"{run}: meta.json missing '{key}'")
+          if bad:
+              print("\n".join(bad)); sys.exit(1)
+          print("All runs have the required files and fields.")
+          EOF

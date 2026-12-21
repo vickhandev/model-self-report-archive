@@ -111,7 +111,7 @@ This recomputes every checksum and reports any file that changed. Anyone can run
 ## Publishing
 
 1. Put this folder in a public GitHub repository.
-2. Run `python archive.py site` after each new interview and commit the `docs/` folder.
+2. The site in `docs/` rebuilds automatically whenever new data reaches the `main` branch (see `.github/workflows/rebuild-site.yml`). You can also build it yourself with `python archive.py site`.
 3. In the repository's **Settings → Pages**, publish from the `main` branch, `/docs` folder.
 
 For permanence, deposit a snapshot on [Zenodo](https://zenodo.org) (free, gives a permanent DOI, and can archive a GitHub release automatically) and submit the site to the [Internet Archive](https://web.archive.org).

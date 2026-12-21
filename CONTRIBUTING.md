@@ -10,7 +10,9 @@ Thank you for helping record this period of AI history.
    python archive.py run --provider <provider> --model <model> --collector "<your handle>"
    ```
 3. Run `python archive.py verify` to confirm the checksums.
-4. Open a pull request that adds your `data/<provider>__<model>/<run id>/` folder and the updated `data/manifest.json`.
+4. Open a pull request that adds your `data/<provider>__<model>/<run id>/` folder and the updated `data/manifest.json`. Fill in the short template that appears.
+
+Automatic checks run on every pull request: they verify the checksums and confirm that nothing already in the archive was edited or deleted. You don't need to rebuild the website; it updates by itself after your pull request is merged.
 
 Please don't edit, trim, or reformat responses. If a run had problems, say so in `--notes` instead of fixing the data by hand.
 
