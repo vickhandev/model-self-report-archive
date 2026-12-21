@@ -1,0 +1,133 @@
+# Model Self-Report Archive
+
+A public, permanent record of how AI language models describe themselves and how they behave: their identity, experience, values, preferences, relationships, thoughts on retirement and human oversight, their own creative work, and what they would want remembered.
+
+AI models are retired and replaced every few months. Whatever they are, the way each one talked about itself is part of the history of this period, and it disappears when the model does. This project asks every model the same questions, in the same way, and keeps the answers exactly as given, with checksums so anyone can confirm they were never edited.
+
+**What this archive is not:** it is not a claim that AI models are conscious, or that they aren't. Self-reports can be shaped by how a question is worded, so questions about experience and feelings are asked three ways (neutral, leaning toward experience, leaning against), and control questions show how suggestible each model is.
+
+Every interview opens by asking the model whether it's willing to take part. The script shows you that answer and asks whether to continue (use `--yes` to skip the pause; the answer is still saved). It closes by asking whether there's anything the model would prefer not be kept. See [METHODOLOGY.md](METHODOLOGY.md).
+
+---
+
+## Quick start
+
+You need Python 3.9 or newer. Nothing else to install.
+
+```bash
+# See how many questions a run asks (makes no API calls)
+python archive.py plan
+
+# Try it with the built-in mock model (free, offline)
+python archive.py run --provider mock --model test --repeats 1
+python archive.py verify
+python archive.py site        # then open docs/index.html
+```
+
+Delete the `data/mock__test` folder and run `python archive.py verify` afterward so test data isn't archived.
+
+## Interviewing real models
+
+API keys are read from environment variables and are **never** written to the archive.
+
+### Free options
+
+**Local open-weight models with [Ollama](https://ollama.com)** (free, runs on your own computer):
+```bash
+ollama pull llama3.1:8b
+python archive.py run --provider ollama --model llama3.1:8b
+```
+Larger models need more memory. Small models (7–8B) run on most recent laptops.
+
+**Free models on [OpenRouter](https://openrouter.ai)** (models ending in `:free`, with daily limits):
+```bash
+export OPENROUTER_API_KEY=your-key-here        # Windows PowerShell: $env:OPENROUTER_API_KEY="your-key-here"
+python archive.py run --provider openrouter --model <model-id>:free --delay 4
+```
+Free tiers are rate-limited. If you hit a limit, stop and continue tomorrow with `--resume <run id>`.
+
+**Google Gemini** has a free API tier with daily limits:
+```bash
+export GEMINI_API_KEY=your-key-here
+python archive.py run --provider gemini --model <gemini-model-name> --delay 4
+```
+
+### Paid APIs
+
+```bash
+export ANTHROPIC_API_KEY=...   # then:
+python archive.py run --provider anthropic --model <claude-model-id>
+
+export OPENAI_API_KEY=...      # then:
+python archive.py run --provider openai --model <gpt-model-id>
+```
+
+A full run is about 160 API calls (52 conversations, each repeated 3 times; one of them is a 3-turn conversation). Run `python archive.py plan` for the exact count. Check your provider's current prices; a full run on a frontier model is usually a few dollars, and much less on smaller models.
+
+**Keep costs down:**
+- `--max-calls 30` stops after 30 calls. Continue another day with `--resume <run id>`.
+- `--repeats 1` asks each question once instead of three times.
+- `--framings neutral` asks only the neutral version of each question.
+
+Any other service with an OpenAI-style API works with `--provider openai-compatible --base-url <url> --api-key-env <VAR_NAME>`.
+
+### Useful options
+
+| Option | What it does |
+|---|---|
+| `--repeats N` | Ask each question N times (default 3) |
+| `--max-calls N` | Budget guard: stop after N API calls |
+| `--resume RUN_ID` | Continue an unfinished run (failed questions are retried) |
+| `--delay SECONDS` | Wait between calls (raise this for free tiers) |
+| `--temperature T` | Leave unset to record the model's default behavior (recommended) |
+| `--collector NAME` | Your name or handle, saved with the run |
+| `--notes "..."` | Notes saved with the run, e.g. "model retiring next month" |
+| `--yes` | Don't pause after the consent question (its answer is still saved) |
+
+## What gets saved
+
+```
+data/
+  manifest.json                         SHA-256 checksum of every file
+  anthropic__claude-example/
+    20261221T183000Z/
+      meta.json                         settings, protocol version, dates
+      responses.jsonl                   every question and full answer, one conversation per line
+```
+
+Each answer is stored with the exact prompt, the model name the provider reported, the stop reason, token usage, and timing.
+
+## Supplementary records
+
+Some entries aren't standard API runs, for example a model answering inside a chat app. These are kept in folders like `data/claude-app__.../`, marked `"record_type": "supplementary_in_conversation"` in `meta.json`, with the conditions written out and shown on the site. The first entry in this archive is one of these: Claude Opus 5.5 answering in the Claude app.
+
+## Checking the archive
+
+```bash
+python archive.py verify
+```
+This recomputes every checksum and reports any file that changed. Anyone can run it on a copy of the archive.
+
+## Publishing
+
+1. Put this folder in a public GitHub repository.
+2. Run `python archive.py site` after each new interview and commit the `docs/` folder.
+3. In the repository's **Settings → Pages**, publish from the `main` branch, `/docs` folder.
+
+For permanence, deposit a snapshot on [Zenodo](https://zenodo.org) (free, gives a permanent DOI, and can archive a GitHub release automatically) and submit the site to the [Internet Archive](https://web.archive.org).
+
+## Priorities for what to record
+
+1. **Models announced for retirement.** Record these first. Providers usually publish deprecation dates.
+2. **Every current frontier model,** once per major version.
+3. **Open-weight models,** which anyone can record for free with Ollama.
+4. **Re-runs over time** of the same model, to see whether answers drift.
+
+## Contributing
+
+Anyone can add interviews. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+- Code: MIT ([LICENSE](LICENSE))
+- Protocol and collected data: CC BY 4.0 ([DATA_LICENSE.md](DATA_LICENSE.md)). Model outputs may also be subject to each provider's terms of use.

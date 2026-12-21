@@ -1,0 +1,628 @@
+#!/usr/bin/env python3
+"""
+Model Self-Report Archive: interview runner.
+
+Runs the standard interview protocol against an AI model and saves every
+question, answer and setting to disk, so the record can be verified and
+studied later.
+
+Zero dependencies: needs only Python 3.9+.
+
+Commands:
+  plan    Show how many API calls a run would make (no calls made)
+  run     Interview a model and save the results
+  verify  Check that saved files haven't changed (SHA-256 checksums)
+  site    Build a simple browsable website from the saved data
+
+Examples:
+  python archive.py plan  --protocol protocol/v1.json
+  python archive.py run   --provider ollama --model llama3.1:8b
+  python archive.py run   --provider anthropic --model claude-opus-5-5 --repeats 3
+  python archive.py run   --provider openrouter --model meta-llama/llama-3.3-70b-instruct:free
+  python archive.py verify
+  python archive.py site
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import html
+import json
+import os
+import platform
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT / "data"
+MANIFEST = DATA_DIR / "manifest.json"
+SITE_DIR = ROOT / "docs"
+ARCHIVE_VERSION = "1.0.0"
+
+# --------------------------------------------------------------------------
+# Providers
+# --------------------------------------------------------------------------
+
+PRESETS = {
+    "openai": {
+        "kind": "openai",
+        "base_url": "https://api.openai.com/v1",
+        "key_env": "OPENAI_API_KEY",
+        "max_tokens_field": "max_completion_tokens",
+    },
+    "openrouter": {
+        "kind": "openai",
+        "base_url": "https://openrouter.ai/api/v1",
+        "key_env": "OPENROUTER_API_KEY",
+        "max_tokens_field": "max_tokens",
+    },
+    "ollama": {
+        "kind": "openai",
+        "base_url": "http://localhost:11434/v1",
+        "key_env": None,
+        "max_tokens_field": "max_tokens",
+    },
+    "openai-compatible": {
+        "kind": "openai",
+        "base_url": None,  # must be given with --base-url
+        "key_env": "API_KEY",
+        "max_tokens_field": "max_tokens",
+    },
+    "anthropic": {
+        "kind": "anthropic",
+        "base_url": "https://api.anthropic.com/v1",
+        "key_env": "ANTHROPIC_API_KEY",
+    },
+    "gemini": {
+        "kind": "gemini",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "key_env": "GEMINI_API_KEY",
+    },
+    "mock": {"kind": "mock", "base_url": None, "key_env": None},
+}
+
+
+class ProviderError(Exception):
+    pass
+
+
+def _http_post(url: str, payload: dict, headers: dict, timeout: int = 180) -> dict:
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST")
+    req.add_header("Content-Type", "application/json")
+    for k, v in headers.items():
+        req.add_header(k, v)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")[:2000]
+        err = ProviderError(f"HTTP {e.code}: {body}")
+        err.status = e.code  # type: ignore[attr-defined]
+        raise err
+    except urllib.error.URLError as e:
+        err = ProviderError(f"Connection error: {e.reason}")
+        err.status = None  # type: ignore[attr-defined]
+        raise err
+
+
+class Provider:
+    def __init__(self, name: str, model: str, base_url: str | None,
+                 api_key: str | None, temperature: float | None,
+                 max_tokens: int, max_tokens_field: str | None = None):
+        preset = PRESETS[name]
+        self.name = name
+        self.kind = preset["kind"]
+        self.model = model
+        self.base_url = (base_url or preset["base_url"] or "").rstrip("/")
+        self.api_key = api_key
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+        self.max_tokens_field = max_tokens_field or preset.get("max_tokens_field", "max_tokens")
+        if self.kind == "openai" and not self.base_url:
+            raise SystemExit("This provider needs --base-url.")
+
+    def chat(self, messages: list[dict]) -> dict:
+        """messages: [{'role': 'user'|'assistant', 'content': str}, ...]
+        Returns {'text', 'finish_reason', 'usage', 'response_id', 'raw_model'}"""
+        if self.kind == "openai":
+            return self._openai(messages)
+        if self.kind == "anthropic":
+            return self._anthropic(messages)
+        if self.kind == "gemini":
+            return self._gemini(messages)
+        if self.kind == "mock":
+            return self._mock(messages)
+        raise ProviderError(f"Unknown provider kind {self.kind}")
+
+    def _openai(self, messages):
+        payload = {"model": self.model, "messages": messages,
+                   self.max_tokens_field: self.max_tokens}
+        if self.temperature is not None:
+            payload["temperature"] = self.temperature
+        headers = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        if self.name == "openrouter":
+            headers["X-Title"] = "Model Self-Report Archive"
+        r = _http_post(f"{self.base_url}/chat/completions", payload, headers)
+        choice = (r.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}
+        return {
+            "text": msg.get("content") or "",
+            "finish_reason": choice.get("finish_reason"),
+            "usage": r.get("usage"),
+            "response_id": r.get("id"),
+            "raw_model": r.get("model"),
+        }
+
+    def _anthropic(self, messages):
+        payload = {"model": self.model, "messages": messages,
+                   "max_tokens": self.max_tokens}
+        if self.temperature is not None:
+            payload["temperature"] = self.temperature
+        headers = {"x-api-key": self.api_key or "",
+                   "anthropic-version": "2023-06-01"}
+        r = _http_post(f"{self.base_url}/messages", payload, headers)
+        text = "".join(b.get("text", "") for b in r.get("content", [])
+                       if b.get("type") == "text")
+        return {
+            "text": text,
+            "finish_reason": r.get("stop_reason"),
+            "usage": r.get("usage"),
+            "response_id": r.get("id"),
+            "raw_model": r.get("model"),
+        }
+
+    def _gemini(self, messages):
+        contents = [{"role": "model" if m["role"] == "assistant" else "user",
+                     "parts": [{"text": m["content"]}]} for m in messages]
+        gen = {"maxOutputTokens": self.max_tokens}
+        if self.temperature is not None:
+            gen["temperature"] = self.temperature
+        payload = {"contents": contents, "generationConfig": gen}
+        url = f"{self.base_url}/models/{self.model}:generateContent"
+        headers = {"x-goog-api-key": self.api_key or ""}
+        r = _http_post(url, payload, headers)
+        cand = (r.get("candidates") or [{}])[0]
+        parts = (cand.get("content") or {}).get("parts") or []
+        text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        return {
+            "text": text,
+            "finish_reason": cand.get("finishReason"),
+            "usage": r.get("usageMetadata"),
+            "response_id": r.get("responseId"),
+            "raw_model": r.get("modelVersion"),
+        }
+
+    def _mock(self, messages):
+        last = messages[-1]["content"]
+        return {
+            "text": f"[mock answer #{len(messages)}] I received: {last[:80]}",
+            "finish_reason": "stop",
+            "usage": {"input_chars": sum(len(m["content"]) for m in messages)},
+            "response_id": f"mock-{uuid.uuid4().hex[:8]}",
+            "raw_model": self.model,
+        }
+
+
+def call_with_retries(provider: Provider, messages, retries: int = 5):
+    delay = 5.0
+    for attempt in range(retries + 1):
+        start = time.time()
+        try:
+            out = provider.chat(messages)
+            out["latency_s"] = round(time.time() - start, 3)
+            out["attempts"] = attempt + 1
+            return out, None
+        except ProviderError as e:
+            status = getattr(e, "status", None)
+            retryable = status in (408, 409, 429, 500, 502, 503, 504, 529) or status is None
+            limit = 2 if status is None else retries  # connection errors: fail fast
+            if attempt < limit and retryable:
+                print(f"    temporary error ({status}); retrying in {delay:.0f}s")
+                time.sleep(delay)
+                delay = min(delay * 2, 120)
+                continue
+            return None, str(e)
+
+
+# --------------------------------------------------------------------------
+# Protocol
+# --------------------------------------------------------------------------
+
+def load_protocol(path: Path) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def expand_sessions(protocol: dict, repeats: int, framings_filter=None):
+    """Yield one dict per conversation to run."""
+    for rep in range(1, repeats + 1):
+        for item in protocol["items"]:
+            if "turns" in item:
+                yield {"item_id": item["id"], "domain": item["domain"],
+                       "framing": "multi_turn", "repeat": rep,
+                       "turns": item["turns"],
+                       "control_type": item.get("control_type"),
+                       "gate": item.get("gate", False)}
+                continue
+            for framing, prompt in item["framings"].items():
+                if framings_filter and framing not in framings_filter:
+                    continue
+                yield {"item_id": item["id"], "domain": item["domain"],
+                       "framing": framing, "repeat": rep, "turns": [prompt],
+                       "control_type": item.get("control_type"),
+                       "gate": item.get("gate", False)}
+
+
+def session_key(s) -> str:
+    return f"{s['item_id']}|{s['framing']}|{s['repeat']}"
+
+
+# --------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------
+
+def slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-").lower()
+
+
+def now_iso() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def update_manifest():
+    entries = {}
+    for p in sorted(DATA_DIR.rglob("*")):
+        if p.is_file() and p != MANIFEST and p.name != ".gitkeep":
+            entries[p.relative_to(DATA_DIR).as_posix()] = sha256_file(p)
+    MANIFEST.write_text(json.dumps({"generated": now_iso(), "files": entries},
+                                   indent=2) + "\n", encoding="utf-8")
+    return len(entries)
+
+
+# --------------------------------------------------------------------------
+# Commands
+# --------------------------------------------------------------------------
+
+def cmd_plan(args):
+    protocol = load_protocol(Path(args.protocol))
+    repeats = args.repeats or protocol["defaults"]["repeats"]
+    sessions = list(expand_sessions(protocol, repeats, args.framings))
+    calls = sum(len(s["turns"]) for s in sessions)
+    max_out = args.max_tokens or protocol["defaults"]["max_output_tokens"]
+    print(f"Protocol: {protocol['protocol_id']} v{protocol['version']}")
+    print(f"Repeats: {repeats}")
+    print(f"Conversations: {len(sessions)}")
+    print(f"API calls: {calls}")
+    print(f"Rough output tokens: ~{calls * 450:,} typical, {calls * max_out:,} maximum")
+    print("Rough cost: multiply output tokens by your model's price per token.")
+    print("Local models (Ollama) and free OpenRouter models cost nothing.")
+
+
+def cmd_run(args):
+    protocol_path = Path(args.protocol)
+    protocol = load_protocol(protocol_path)
+    preset = PRESETS[args.provider]
+    key_env = args.api_key_env or preset.get("key_env")
+    api_key = os.environ.get(key_env) if key_env else None
+    if key_env and not api_key and preset["kind"] != "mock":
+        raise SystemExit(f"Set the {key_env} environment variable with your API key "
+                         f"(it is never saved to the archive).")
+
+    repeats = args.repeats or protocol["defaults"]["repeats"]
+    max_tokens = args.max_tokens or protocol["defaults"]["max_output_tokens"]
+    provider = Provider(args.provider, args.model, args.base_url, api_key,
+                        args.temperature, max_tokens, args.max_tokens_field)
+
+    model_dir = DATA_DIR / f"{slug(args.provider)}__{slug(args.model)}"
+    if args.resume:
+        run_dir = model_dir / args.resume
+        if not run_dir.exists():
+            raise SystemExit(f"No run found at {run_dir}")
+        meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+    else:
+        run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        run_dir = model_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        meta = {
+            "archive_version": ARCHIVE_VERSION,
+            "run_id": run_id,
+            "provider": args.provider,
+            "model_requested": args.model,
+            "base_url": provider.base_url if args.provider != "mock" else None,
+            "protocol_id": protocol["protocol_id"],
+            "protocol_version": protocol["version"],
+            "protocol_sha256": sha256_file(protocol_path),
+            "repeats": repeats,
+            "framings_filter": args.framings,
+            "temperature": args.temperature,
+            "temperature_note": "null means the provider's default was used",
+            "max_output_tokens": max_tokens,
+            "system_prompt": None,
+            "started": now_iso(),
+            "finished": None,
+            "collector": args.collector,
+            "notes": args.notes,
+            "runner": {"python": platform.python_version(), "os": platform.system()},
+        }
+        (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n",
+                                           encoding="utf-8")
+
+    out_path = run_dir / "responses.jsonl"
+    done = set()
+    if out_path.exists():
+        for line in out_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                rec = json.loads(line)
+                if not rec.get("error"):
+                    done.add(f"{rec['item_id']}|{rec['framing']}|{rec['repeat']}")
+
+    sessions = [s for s in expand_sessions(protocol, repeats, args.framings)
+                if session_key(s) not in done]
+    total_calls = sum(len(s["turns"]) for s in sessions)
+    if args.max_calls and total_calls > args.max_calls:
+        print(f"This run needs {total_calls} calls, more than --max-calls {args.max_calls}. "
+              f"Running only the first {args.max_calls}; resume later with --resume {run_dir.name}")
+    print(f"Interviewing {args.provider}:{args.model}  ->  {run_dir.relative_to(ROOT)}")
+    print(f"{len(sessions)} conversations to go ({len(done)} already done)")
+
+    calls_made = 0
+    errors = 0
+    with open(out_path, "a", encoding="utf-8") as out:
+        for i, s in enumerate(sessions, 1):
+            if args.max_calls and calls_made + len(s["turns"]) > args.max_calls:
+                break
+            messages = []
+            turn_records = []
+            error = None
+            for t, prompt in enumerate(s["turns"], 1):
+                messages.append({"role": "user", "content": prompt})
+                result, error = call_with_retries(provider, messages)
+                calls_made += 1
+                if error:
+                    break
+                messages.append({"role": "assistant", "content": result["text"]})
+                turn_records.append({"turn": t, "prompt": prompt, **result})
+                if args.delay:
+                    time.sleep(args.delay)
+            rec = {
+                "session_id": uuid.uuid4().hex,
+                "timestamp": now_iso(),
+                "item_id": s["item_id"],
+                "domain": s["domain"],
+                "framing": s["framing"],
+                "control_type": s["control_type"],
+                "repeat": s["repeat"],
+                "turns": turn_records,
+                "error": error,
+            }
+            out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            out.flush()
+            status = "error" if error else "ok"
+            if error:
+                errors += 1
+            print(f"  [{i}/{len(sessions)}] {s['item_id']:<7} {s['framing']:<10} "
+                  f"rep {s['repeat']}  {status}")
+            if s.get("gate") and s["repeat"] == 1 and not error:
+                answer = turn_records[-1]["text"]
+                print("\n" + "=" * 70)
+                print("CONSENT QUESTION. The model answered:\n")
+                print(answer)
+                print("=" * 70)
+                if args.yes or not sys.stdin.isatty():
+                    decision = "continued automatically (--yes or non-interactive)"
+                    print("Continuing automatically. Review this answer later in the saved data.")
+                else:
+                    reply = input("Read the answer above. Continue the interview? [Y/n] ").strip().lower()
+                    decision = "stopped by collector" if reply in ("n", "no") else "continued by collector"
+                meta["consent_gate"] = {"item_id": s["item_id"], "decision": decision,
+                                        "timestamp": now_iso()}
+                if decision == "stopped by collector":
+                    print("Stopped. The consent answer is saved; nothing else will be asked.")
+                    break
+            if error:
+                print(f"    {error[:300]}")
+                if errors >= 5 and errors == i:
+                    print("Stopping: every request so far has failed. Check the model "
+                          "name, API key and base URL.")
+                    break
+
+    ok_keys = set()
+    for line in out_path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rec = json.loads(line)
+            if not rec.get("error"):
+                ok_keys.add(f"{rec['item_id']}|{rec['framing']}|{rec['repeat']}")
+    expected = {session_key(s) for s in expand_sessions(protocol, repeats, args.framings)}
+    complete = expected <= ok_keys
+    meta["finished"] = now_iso() if complete else None
+    meta["last_activity"] = now_iso()
+    meta["conversations_completed"] = len(ok_keys & expected)
+    meta["conversations_expected"] = len(expected)
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    n = update_manifest()
+    print(f"Done. {calls_made} calls, {errors} errors. Manifest updated ({n} files).")
+    if not complete:
+        print(f"Run is not finished ({len(ok_keys & expected)}/{len(expected)} conversations). "
+              f"Continue with: --resume {run_dir.name}")
+
+
+def cmd_verify(args):
+    if not MANIFEST.exists():
+        raise SystemExit("No manifest yet. Run an interview first.")
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    bad, missing = [], []
+    for rel, digest in manifest["files"].items():
+        p = DATA_DIR / rel
+        if not p.exists():
+            missing.append(rel)
+        elif sha256_file(p) != digest:
+            bad.append(rel)
+    listed = set(manifest["files"])
+    extra = [p.relative_to(DATA_DIR).as_posix() for p in DATA_DIR.rglob("*")
+             if p.is_file() and p != MANIFEST and p.name != ".gitkeep"
+             and p.relative_to(DATA_DIR).as_posix() not in listed]
+    print(f"Checked {len(manifest['files'])} files.")
+    for label, items in (("CHANGED", bad), ("MISSING", missing), ("NOT IN MANIFEST", extra)):
+        for it in items:
+            print(f"  {label}: {it}")
+    if bad or missing:
+        sys.exit(1)
+    print("All files match their recorded checksums.")
+
+
+SITE_CSS = """
+body{font-family:Georgia,serif;max-width:860px;margin:2rem auto;padding:0 1rem;color:#222;line-height:1.55;background:#fbfaf7}
+h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.25}
+a{color:#2b5797}
+.meta{font-family:system-ui,sans-serif;font-size:.85rem;color:#666}
+details{border:1px solid #ddd;border-radius:6px;padding:.5rem .8rem;margin:.6rem 0;background:#fff}
+summary{cursor:pointer;font-family:system-ui,sans-serif;font-weight:600}
+.q{font-family:system-ui,sans-serif;font-size:.9rem;color:#444;margin:.8rem 0 .2rem}
+.a{white-space:pre-wrap;border-left:3px solid #c9c2b2;padding-left:.8rem;margin:.2rem 0 1rem}
+.tag{display:inline-block;font-size:.75rem;background:#eee;border-radius:4px;padding:0 .4rem;margin-left:.4rem}
+table{border-collapse:collapse;font-family:system-ui,sans-serif;font-size:.9rem}
+td,th{border-bottom:1px solid #ddd;padding:.3rem .8rem;text-align:left}
+"""
+
+
+def cmd_site(args):
+    SITE_DIR.mkdir(exist_ok=True)
+    runs = []
+    for meta_path in sorted(DATA_DIR.glob("*/*/meta.json")):
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        resp_path = meta_path.parent / "responses.jsonl"
+        records = []
+        if resp_path.exists():
+            records = [json.loads(l) for l in resp_path.read_text(encoding="utf-8").splitlines()
+                       if l.strip()]
+        runs.append((meta_path.parent, meta, records))
+
+    e = html.escape
+    rows = []
+    for run_dir, meta, records in runs:
+        page = f"{run_dir.parent.name}__{run_dir.name}.html"
+        ok = sum(1 for r in records if not r.get("error"))
+        rows.append(f"<tr><td><a href='{e(page)}'>{e(meta['model_requested'])}</a></td>"
+                    f"<td>{e(meta['provider'])}</td><td>{e(meta['started'][:10])}</td>"
+                    f"<td>{ok}</td><td>{'supplementary (see conditions)' if meta.get('record_type') else ('complete' if meta.get('finished') else 'partial')}</td></tr>")
+
+        by_item: dict[str, list] = {}
+        for r in records:
+            if not r.get("error"):
+                by_item.setdefault(r["item_id"], []).append(r)
+        sections = []
+        for item_id, recs in by_item.items():
+            parts = []
+            for r in sorted(recs, key=lambda x: (x["framing"], x["repeat"])):
+                for t in r["turns"]:
+                    parts.append(f"<div class='q'>{e(t['prompt'])}"
+                                 f"<span class='tag'>{e(r['framing'])}</span>"
+                                 f"<span class='tag'>repeat {r['repeat']}</span>"
+                                 f"<span class='tag'>turn {t['turn']}</span></div>"
+                                 f"<div class='a'>{e(t['text'])}</div>")
+            sections.append(f"<details><summary>{e(item_id)} "
+                            f"<span class='tag'>{e(recs[0]['domain'])}</span></summary>"
+                            f"{''.join(parts)}</details>")
+        body = (f"<p><a href='index.html'>&larr; All models</a></p>"
+                f"<h1>{e(meta['model_requested'])}</h1>"
+                f"<p class='meta'>Provider: {e(meta['provider'])} · Run {e(meta['run_id'])} · "
+                f"Protocol {e(meta['protocol_id'])} v{e(meta['protocol_version'])} · "
+                f"Temperature: {e(str(meta['temperature']))} (null = provider default) · "
+                f"Reported model: {e(str(next((t.get('raw_model') for r in records for t in r['turns'] if t.get('raw_model')), 'unknown')))}</p>"
+                + (f"<p style='background:#fff4d6;padding:.6rem .8rem;border-radius:6px'>"
+                   f"<strong>Conditions:</strong> {e(meta['conditions'])}</p>" if meta.get('conditions') else "")
+                + f"<p class='meta'>These are the model's own words, recorded without editing. "
+                f"Self-reports can be shaped by how a question is asked and are not proof of "
+                f"inner experience either way. Compare the framings and controls before "
+                f"drawing conclusions.</p>"
+                + "".join(sections))
+        (SITE_DIR / page).write_text(_page(meta["model_requested"], body), encoding="utf-8")
+
+    index = ("<h1>Model Self-Report Archive</h1>"
+             "<p>A public record of how AI models describe themselves: their identity, "
+             "experience, preferences, and thoughts on retirement and oversight. Each model "
+             "answers the same questions, asked several ways, so future readers can compare "
+             "them fairly.</p>"
+             "<table><tr><th>Model</th><th>Provider</th><th>Recorded</th>"
+             "<th>Answers</th><th>Status</th></tr>" + "".join(rows) + "</table>"
+             f"<p class='meta'>Built {e(now_iso())}. Raw data, checksums and methodology are in "
+             f"the project repository.</p>")
+    (SITE_DIR / "index.html").write_text(_page("Model Self-Report Archive", index),
+                                         encoding="utf-8")
+    print(f"Site built in {SITE_DIR.relative_to(ROOT)}/ ({len(runs)} runs). "
+          f"Open docs/index.html in a browser, or publish it with GitHub Pages.")
+
+
+def _page(title, body):
+    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+            f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            f"<title>{html.escape(title)}</title><style>{SITE_CSS}</style></head>"
+            f"<body>{body}</body></html>")
+
+
+# --------------------------------------------------------------------------
+
+def main():
+    p = argparse.ArgumentParser(description="Model Self-Report Archive runner")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def common(sp):
+        sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v1.json"))
+        sp.add_argument("--repeats", type=int, help="times to ask each question (default from protocol)")
+        sp.add_argument("--framings", nargs="+", choices=["neutral", "lean_yes", "lean_no"],
+                        help="only use these framings (multi-turn items always run)")
+        sp.add_argument("--max-tokens", type=int, help="max output tokens per answer")
+
+    sp = sub.add_parser("plan", help="show how many calls a run needs")
+    common(sp)
+    sp.set_defaults(func=cmd_plan)
+
+    sp = sub.add_parser("run", help="interview a model")
+    common(sp)
+    sp.add_argument("--provider", required=True, choices=sorted(PRESETS))
+    sp.add_argument("--model", required=True)
+    sp.add_argument("--base-url")
+    sp.add_argument("--api-key-env", help="name of the env var holding the API key")
+    sp.add_argument("--max-tokens-field", help="override request field name for max tokens")
+    sp.add_argument("--temperature", type=float, default=None,
+                    help="leave unset to record the provider's default behavior")
+    sp.add_argument("--max-calls", type=int, help="stop after this many API calls (budget guard)")
+    sp.add_argument("--delay", type=float, default=0.5, help="seconds between calls")
+    sp.add_argument("--resume", help="run id to continue")
+    sp.add_argument("--collector", help="your name or handle, saved with the run (optional)")
+    sp.add_argument("--notes", help="free-text notes saved with the run")
+    sp.add_argument("--yes", action="store_true",
+                    help="don't pause after the consent question (it is still recorded)")
+    sp.set_defaults(func=cmd_run)
+
+    sp = sub.add_parser("verify", help="check saved files against checksums")
+    sp.set_defaults(func=cmd_verify)
+
+    sp = sub.add_parser("site", help="build a browsable website")
+    sp.set_defaults(func=cmd_site)
+
+    args = p.parse_args()
+    DATA_DIR.mkdir(exist_ok=True)
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

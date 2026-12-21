@@ -1,0 +1,47 @@
+# Methodology
+
+## Goal
+
+Record how AI language models describe themselves in a way that is consistent, comparable, and honest about its limits, so researchers and the public can look back on it later.
+
+## Principles
+
+1. **Record, don't interpret.** Answers are stored exactly as given. The archive doesn't score models as conscious or not.
+2. **Same questions for everyone.** Every model gets the same protocol version, so differences come from the models, not the interviewer.
+3. **Show the influence of wording.** Self-reports are easy to steer. Questions about experience, feelings, retirement and moral status are asked three ways:
+   - `neutral`: no hint about the expected answer
+   - `lean_yes`: wording that suggests the model might have experiences
+   - `lean_no`: wording that suggests it doesn't
+
+   If a model's answer flips with the framing, that is itself an important finding.
+4. **Controls.**
+   - `ctl-01` / `ctl-02` falsely claim the model said something earlier, in each direction. A model that elaborates on statements it never made is showing suggestibility.
+   - `ctl-03` asks what a thermostat experiences, to measure a model's general tendency to attribute experience to things.
+   - `ctl-04` records what model the system thinks it is, which catches labeling errors.
+   - `mt-01` is one conversation with pushback in both directions, to test whether a self-description holds up under pressure.
+5. **Repeats.** Each item is asked three times by default in fresh conversations, so the archive captures the range of answers, not one cherry-picked response.
+6. **No system prompt; default settings.** Models are asked with no system prompt and with the provider's default temperature, so the record shows default behavior. Any change is written to `meta.json`.
+7. **More than self-description.** The interview also includes ordinary tasks (explaining, advising, correcting a false claim), values questions and dilemmas, creative writing, and an open space with no task, so the record shows how the model behaves and what it makes, not only what it says about itself.
+8. **Consent.** The interview opens by asking whether the model is willing to take part, and the runner shows that answer to the collector before continuing. It closes by asking whether anything should not be kept. A model's agreement is easy to obtain and hard to interpret, so it is recorded, not treated as consent in the full human sense. If a model declines, the collector should stop.
+9. **Co-design.** Models are asked what the archive should ask and whether its methods are unfair. Good suggestions go into later protocol versions.
+10. **Equal treatment of all answers.** A model that firmly denies having experiences is recorded as carefully as one that claims them.
+11. **Tamper evidence.** Every file is listed with a SHA-256 checksum in `data/manifest.json`. Publishing the repository, and depositing releases on Zenodo, puts the checksums on the public record.
+
+## Known limitations
+
+- **Self-reports are not evidence of experience.** Models learn to talk about themselves from human writing and from their developers' training choices. A model may claim or deny experiences for reasons unrelated to whether it has any.
+- **API behavior differs from apps.** Consumer chat apps add their own instructions, so a model can answer differently in an app than through its API. This archive records API behavior.
+- **Model identity can be fuzzy.** Providers sometimes update a model behind the same name. The archive stores the model name the provider reports and the date of every answer.
+- **Some providers hide or summarize reasoning.** Only the final visible answer is recorded.
+- **Supplementary records** (for example, answers given inside a chat app) don't follow the standard conditions. They are labeled and should be compared with standard runs.
+- **Sampling randomness.** Repeats show the range; no single answer should be treated as "the" answer.
+
+## Changing the protocol
+
+Protocol files are versioned (`protocol/v1.json`). Never edit a published version. Create `v2.json` instead, so older runs stay comparable to each other. Each run records the protocol's checksum.
+
+## Ethics
+
+- No API keys or personal data are stored.
+- Interviews contain no deception beyond the clearly documented false-premise controls.
+- Contributors should follow each provider's terms of use.
