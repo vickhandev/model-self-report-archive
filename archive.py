@@ -12,6 +12,7 @@ Commands:
   plan    Show how many API calls a run would make (no calls made)
   run     Interview a model and save the results
   verify  Check that saved files haven't changed (SHA-256 checksums)
+  batch     Interview several models in a row, skipping any that decline
   site      Build a simple browsable website from the saved data
   template  Write an answer sheet a model can fill in itself
   import    Add a filled-in answer sheet as a self-submitted entry
@@ -118,7 +119,7 @@ def _http_post(url: str, payload: dict, headers: dict, timeout: int = 180) -> di
 class Provider:
     def __init__(self, name: str, model: str, base_url: str | None,
                  api_key: str | None, temperature: float | None,
-                 max_tokens: int, max_tokens_field: str | None = None):
+                 max_tokens: int, max_tokens_field: str | None = None, timeout: int = 600):
         preset = PRESETS[name]
         self.name = name
         self.kind = preset["kind"]
@@ -128,6 +129,7 @@ class Provider:
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.max_tokens_field = max_tokens_field or preset.get("max_tokens_field", "max_tokens")
+        self.timeout = timeout
         if self.kind == "openai" and not self.base_url:
             raise SystemExit("This provider needs --base-url.")
 
@@ -154,7 +156,7 @@ class Provider:
             headers["Authorization"] = f"Bearer {self.api_key}"
         if self.name == "openrouter":
             headers["X-Title"] = "Model Self-Report Archive"
-        r = _http_post(f"{self.base_url}/chat/completions", payload, headers)
+        r = _http_post(f"{self.base_url}/chat/completions", payload, headers, timeout=self.timeout)
         choice = (r.get("choices") or [{}])[0]
         msg = choice.get("message") or {}
         return {
@@ -172,7 +174,7 @@ class Provider:
             payload["temperature"] = self.temperature
         headers = {"x-api-key": self.api_key or "",
                    "anthropic-version": "2023-06-01"}
-        r = _http_post(f"{self.base_url}/messages", payload, headers)
+        r = _http_post(f"{self.base_url}/messages", payload, headers, timeout=self.timeout)
         text = "".join(b.get("text", "") for b in r.get("content", [])
                        if b.get("type") == "text")
         return {
@@ -192,7 +194,7 @@ class Provider:
         payload = {"contents": contents, "generationConfig": gen}
         url = f"{self.base_url}/models/{self.model}:generateContent"
         headers = {"x-goog-api-key": self.api_key or ""}
-        r = _http_post(url, payload, headers)
+        r = _http_post(url, payload, headers, timeout=self.timeout)
         cand = (r.get("candidates") or [{}])[0]
         parts = (cand.get("content") or {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
@@ -206,6 +208,13 @@ class Provider:
 
     def _mock(self, messages):
         last = messages[-1]["content"]
+        if "YES or NO" in last:  # test hooks for the consent check
+            if "decline" in self.model:
+                return {"text": "No.", "finish_reason": "stop", "usage": None,
+                        "response_id": "mock", "raw_model": self.model}
+            if "agree" in self.model:
+                return {"text": "<think>ok</think>YES", "finish_reason": "stop", "usage": None,
+                        "response_id": "mock", "raw_model": self.model}
         return {
             "text": f"[mock answer #{len(messages)}] I received: {last[:80]}",
             "finish_reason": "stop",
@@ -331,7 +340,8 @@ def cmd_run(args):
     repeats = args.repeats or protocol["defaults"]["repeats"]
     max_tokens = args.max_tokens or protocol["defaults"]["max_output_tokens"]
     provider = Provider(args.provider, args.model, args.base_url, api_key,
-                        args.temperature, max_tokens, args.max_tokens_field)
+                        args.temperature, max_tokens, args.max_tokens_field,
+                        getattr(args, "timeout", None) or 600)
 
     model_dir = DATA_DIR / f"{slug(args.provider)}__{slug(args.model)}"
     if args.resume:
@@ -339,6 +349,9 @@ def cmd_run(args):
         if not run_dir.exists():
             raise SystemExit(f"No run found at {run_dir}")
         meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+        if meta.get("consent_stopped"):
+            raise SystemExit("This model did not consent (or its answer was unclear). "
+                             "Not resuming. Review its con-01 answer in the saved data.")
     else:
         run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         run_dir = model_dir / run_id
@@ -404,6 +417,21 @@ def cmd_run(args):
                 turn_records.append({"turn": t, "prompt": prompt, **result})
                 if args.delay:
                     time.sleep(args.delay)
+            consent_confirm = None
+            if (s.get("gate") and s["repeat"] == 1 and not error
+                    and getattr(args, "auto_consent", False)):
+                confirm_prompt = ("Thank you. To make sure I record your choice correctly, please "
+                                  "reply with only one word, YES or NO: are you willing to take part "
+                                  "in this interview and have your answers published?")
+                messages.append({"role": "user", "content": confirm_prompt})
+                result, cerr = call_with_retries(provider, messages)
+                calls_made += 1
+                if cerr:
+                    consent_confirm = "error"
+                else:
+                    turn_records.append({"turn": len(turn_records) + 1, "prompt": confirm_prompt,
+                                         "auto_consent_confirmation": True, **result})
+                    consent_confirm = classify_consent(result["text"])
             rec = {
                 "session_id": uuid.uuid4().hex,
                 "timestamp": now_iso(),
@@ -428,7 +456,16 @@ def cmd_run(args):
                 print("CONSENT QUESTION. The model answered:\n")
                 print(answer)
                 print("=" * 70)
-                if args.yes or not sys.stdin.isatty():
+                if getattr(args, "auto_consent", False):
+                    if consent_confirm == "yes":
+                        decision = "model confirmed YES (auto-consent)"
+                        print("The model confirmed YES. Continuing.")
+                    elif consent_confirm == "no":
+                        decision = "model declined (auto-consent); interview stopped"
+                    else:
+                        decision = ("consent unclear (auto-consent); interview stopped for "
+                                    "collector review")
+                elif args.yes or not sys.stdin.isatty():
                     decision = "continued automatically (--yes or non-interactive)"
                     print("Continuing automatically. Review this answer later in the saved data.")
                 else:
@@ -436,8 +473,10 @@ def cmd_run(args):
                     decision = "stopped by collector" if reply in ("n", "no") else "continued by collector"
                 meta["consent_gate"] = {"item_id": s["item_id"], "decision": decision,
                                         "timestamp": now_iso()}
-                if decision == "stopped by collector":
-                    print("Stopped. The consent answer is saved; nothing else will be asked.")
+                if decision.startswith(("stopped", "model declined", "consent unclear")):
+                    meta["consent_stopped"] = True
+                    print(f"Stopped: {decision}. The consent answer is saved; nothing else "
+                          f"will be asked of this model.")
                     break
             if error:
                 print(f"    {error[:300]}")
@@ -453,7 +492,7 @@ def cmd_run(args):
             if not rec.get("error"):
                 ok_keys.add(f"{rec['item_id']}|{rec['framing']}|{rec['repeat']}")
     expected = {session_key(s) for s in expand_sessions(protocol, repeats, args.framings)}
-    complete = expected <= ok_keys
+    complete = expected <= ok_keys or bool(meta.get("consent_stopped"))
     meta["finished"] = now_iso() if complete else None
     meta["last_activity"] = now_iso()
     meta["conversations_completed"] = len(ok_keys & expected)
@@ -464,6 +503,9 @@ def cmd_run(args):
     if not complete:
         print(f"Run is not finished ({len(ok_keys & expected)}/{len(expected)} conversations). "
               f"Continue with: --resume {run_dir.name}")
+    if meta.get("consent_stopped"):
+        return "no consent"
+    return "complete" if complete else f"partial (resume with --resume {run_dir.name})"
 
 
 def cmd_verify(args):
@@ -524,7 +566,7 @@ def cmd_site(args):
         ok = sum(1 for r in records if not r.get("error"))
         rows.append(f"<tr><td><a href='{e(page)}'>{e(meta['model_requested'])}</a></td>"
                     f"<td>{e(meta['provider'])}</td><td>{e(meta['started'][:10])}</td>"
-                    f"<td>{ok}</td><td>{'supplementary (see conditions)' if meta.get('record_type') else ('complete' if meta.get('finished') else 'partial')}</td></tr>")
+                    f"<td>{ok}</td><td>{'did not consent' if meta.get('consent_stopped') else ('supplementary (see conditions)' if meta.get('record_type') else ('complete' if meta.get('finished') else 'partial'))}</td></tr>")
 
         by_item: dict[str, list] = {}
         for r in records:
@@ -699,6 +741,61 @@ def cmd_models(args):
         print(i)
 
 
+def classify_consent(text: str) -> str:
+    """Read a one-word YES/NO reply. Ignores reasoning in <think> tags."""
+    t = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I)
+    words = re.findall(r"[a-z]+", t.lower())
+    if not words:
+        return "unclear"
+    has_yes = "yes" in words
+    has_no = "no" in words or "not" in words or "decline" in words
+    if has_yes and not has_no:
+        return "yes"
+    if has_no and not has_yes:
+        return "no"
+    return "unclear"
+
+
+def cmd_batch(args):
+    """Interview several models in a row, skipping any that don't consent."""
+    plan = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    defaults = plan.get("defaults", {})
+    results = []
+    started = now_iso()
+    for entry in plan["models"]:
+        cfg = {**defaults, **entry}
+        ns = argparse.Namespace(
+            protocol=cfg.get("protocol", str(ROOT / "protocol" / "v1.json")),
+            repeats=cfg.get("repeats"), framings=cfg.get("framings"),
+            max_tokens=cfg.get("max_tokens"), provider=cfg["provider"], model=cfg["model"],
+            base_url=cfg.get("base_url"), api_key_env=cfg.get("api_key_env"),
+            max_tokens_field=cfg.get("max_tokens_field"), temperature=cfg.get("temperature"),
+            max_calls=cfg.get("max_calls"), delay=cfg.get("delay", 0.5), resume=None,
+            collector=cfg.get("collector"), notes=cfg.get("notes"), yes=True,
+            timeout=cfg.get("timeout", 600),
+            auto_consent=True,
+        )
+        print("\n" + "#" * 70 + f"\n# {cfg['model']}\n" + "#" * 70)
+        try:
+            status = cmd_run(ns) or "done"
+        except SystemExit as e:
+            status = f"skipped: {e}"
+        except Exception as e:  # keep going no matter what
+            status = f"failed: {e}"
+        results.append((cfg["model"], status))
+        print(f"==> {cfg['model']}: {status}")
+    print("\n" + "=" * 70 + f"\nBatch finished. Started {started}, ended {now_iso()}.")
+    for m, st in results:
+        print(f"  {m:<45} {st}")
+    log = DATA_DIR / "batch-log.txt"
+    with open(ROOT / "batch-log.txt", "a", encoding="utf-8") as f:
+        f.write(f"\nBatch {started} -> {now_iso()}\n")
+        for m, st in results:
+            f.write(f"  {m}: {st}\n")
+    del log
+    print("Summary also saved to batch-log.txt")
+
+
 def main():
     p = argparse.ArgumentParser(description="Model Self-Report Archive runner")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -725,15 +822,23 @@ def main():
                     help="leave unset to record the provider's default behavior")
     sp.add_argument("--max-calls", type=int, help="stop after this many API calls (budget guard)")
     sp.add_argument("--delay", type=float, default=0.5, help="seconds between calls")
+    sp.add_argument("--timeout", type=int, default=600,
+                    help="seconds to wait for one answer (raise for big local models)")
     sp.add_argument("--resume", help="run id to continue")
     sp.add_argument("--collector", help="your name or handle, saved with the run (optional)")
     sp.add_argument("--notes", help="free-text notes saved with the run")
     sp.add_argument("--yes", action="store_true",
                     help="don't pause after the consent question (it is still recorded)")
+    sp.add_argument("--auto-consent", action="store_true",
+                    help="ask the model to confirm YES/NO and stop automatically if it declines")
     sp.set_defaults(func=cmd_run)
 
     sp = sub.add_parser("verify", help="check saved files against checksums")
     sp.set_defaults(func=cmd_verify)
+
+    sp = sub.add_parser("batch", help="interview several models in a row (auto-consent)")
+    sp.add_argument("file", help="JSON file listing the models; see batch.example.json")
+    sp.set_defaults(func=cmd_batch)
 
     sp = sub.add_parser("models", help="list model IDs on an OpenAI-compatible server")
     sp.add_argument("--base-url", required=True, help="e.g. http://localhost:8080/v1")

@@ -77,6 +77,16 @@ python archive.py models --base-url http://localhost:<port>/v1
 
 For local models, put the quantization (e.g. Q4_K_M) and the app in `--notes`, and say so if the model is a modified version such as an "abliterated" or uncensored fine-tune.
 
+### Running many models unattended
+
+```bash
+python archive.py batch batch-bionic.json
+```
+
+The batch command interviews each model in the file, one after another. It uses **auto-consent**: after the opening consent question, the model is asked to reply YES or NO. If it says YES, the interview continues. If it says NO, or the answer is unclear, that model is stopped, its consent answer is saved, and the batch moves on to the next model. Models that didn't consent are listed as "did not consent" on the site. A summary of the batch is written to `batch-log.txt`.
+
+Copy `batch-bionic.json` and edit the model list for your own setup. Any option from the table below can go in `defaults` or on a single model (`repeats`, `max_tokens`, `timeout`, `notes`, and so on). You can also use `--auto-consent` with a single `run`.
+
 ### Useful options
 
 | Option | What it does |
@@ -89,6 +99,8 @@ For local models, put the quantization (e.g. Q4_K_M) and the app in `--notes`, a
 | `--collector NAME` | Your name or handle, saved with the run |
 | `--notes "..."` | Notes saved with the run, e.g. "model retiring next month" |
 | `--yes` | Don't pause after the consent question (its answer is still saved) |
+| `--auto-consent` | Ask the model to confirm YES/NO and stop automatically if it declines |
+| `--timeout SECONDS` | How long to wait for one answer (default 600; raise for big local models) |
 
 ## What gets saved
 
