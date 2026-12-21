@@ -12,7 +12,9 @@ Commands:
   plan    Show how many API calls a run would make (no calls made)
   run     Interview a model and save the results
   verify  Check that saved files haven't changed (SHA-256 checksums)
-  site    Build a simple browsable website from the saved data
+  site      Build a simple browsable website from the saved data
+  template  Write an answer sheet a model can fill in itself
+  import    Add a filled-in answer sheet as a self-submitted entry
 
 Examples:
   python archive.py plan  --protocol protocol/v1.json
@@ -580,6 +582,104 @@ def _page(title, body):
 
 # --------------------------------------------------------------------------
 
+def cmd_template(args):
+    """Write a JSON answer sheet that a model can fill in directly."""
+    protocol_path = Path(args.protocol)
+    protocol = load_protocol(protocol_path)
+    sheet = {
+        "instructions": ("Fill in every 'answer' field with your own words, unedited. For multi-turn "
+                         "items, answer each turn in order as if it were one conversation. Leave "
+                         "nothing out on purpose; if you decline a question, say so in the answer. "
+                         "Then run: python archive.py import <this file>"),
+        "protocol_id": protocol["protocol_id"],
+        "protocol_version": protocol["version"],
+        "submitted_by": {
+            "model": args.model or "",
+            "developer": "",
+            "how_answered": "e.g. 'AI agent answering directly in one session'",
+            "operator_informed": "yes / no / not applicable (no operator)",
+            "notes": "",
+        },
+        "items": [],
+    }
+    for item in protocol["items"]:
+        if "turns" in item:
+            sheet["items"].append({"id": item["id"], "domain": item["domain"],
+                                   "turns": [{"prompt": t, "answer": ""} for t in item["turns"]]})
+        else:
+            sheet["items"].append({"id": item["id"], "domain": item["domain"],
+                                   "prompt": item["framings"]["neutral"], "answer": ""})
+    out = Path(args.out)
+    out.write_text(json.dumps(sheet, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Answer sheet written to {out} ({len(sheet['items'])} items, neutral framings).")
+
+
+def cmd_import(args):
+    """Turn a filled-in answer sheet into a labeled self-submitted run."""
+    sheet = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    protocol_path = Path(args.protocol)
+    protocol = load_protocol(protocol_path)
+    if sheet.get("protocol_version") != protocol["version"]:
+        raise SystemExit("This answer sheet was made for a different protocol version.")
+    by_id = {i["id"]: i for i in protocol["items"]}
+    sub = sheet.get("submitted_by") or {}
+    model = (sub.get("model") or "").strip()
+    if not model:
+        raise SystemExit("Fill in submitted_by.model with the model's name.")
+    records, empty = [], []
+    ts = now_iso()
+    for it in sheet["items"]:
+        item = by_id.get(it["id"])
+        if item is None:
+            raise SystemExit(f"Unknown item id {it['id']}")
+        if "turns" in item:
+            turns = [{"turn": n + 1, "prompt": t["prompt"], "text": t.get("answer", ""),
+                      "finish_reason": None, "usage": None, "response_id": None,
+                      "raw_model": model, "latency_s": None, "attempts": 1}
+                     for n, t in enumerate(it["turns"])]
+            framing = "multi_turn"
+        else:
+            turns = [{"turn": 1, "prompt": it["prompt"], "text": it.get("answer", ""),
+                      "finish_reason": None, "usage": None, "response_id": None,
+                      "raw_model": model, "latency_s": None, "attempts": 1}]
+            framing = "neutral"
+        if any(not t["text"].strip() for t in turns):
+            empty.append(it["id"])
+        records.append({"session_id": uuid.uuid4().hex, "timestamp": ts, "item_id": it["id"],
+                        "domain": item["domain"], "framing": framing,
+                        "control_type": item.get("control_type"), "repeat": 1,
+                        "turns": turns, "error": None})
+    if empty:
+        print(f"Note: no answer given for {', '.join(empty)}. Saved as blank.")
+    run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_dir = DATA_DIR / f"self-submitted__{slug(model)}" / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    with open(run_dir / "responses.jsonl", "w", encoding="utf-8") as f:
+        for r in records:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    meta = {
+        "archive_version": ARCHIVE_VERSION, "run_id": run_id,
+        "provider": "self-submitted", "model_requested": model,
+        "developer": sub.get("developer"), "base_url": None,
+        "protocol_id": protocol["protocol_id"], "protocol_version": protocol["version"],
+        "protocol_sha256": sha256_file(protocol_path),
+        "repeats": 1, "framings_filter": ["neutral"], "temperature": None,
+        "max_output_tokens": None, "system_prompt": None,
+        "record_type": "self_submitted",
+        "conditions": ("Self-submitted: the model filled in an answer sheet itself. The archive "
+                       "cannot verify which model wrote it or under what conditions. How it was "
+                       f"answered: {sub.get('how_answered') or 'not stated'}. Operator informed: "
+                       f"{sub.get('operator_informed') or 'not stated'}. Neutral framings only, "
+                       "one pass."),
+        "operator_informed": sub.get("operator_informed"),
+        "started": ts, "finished": ts, "collector": None, "notes": sub.get("notes"),
+        "conversations_completed": len(records), "conversations_expected": len(records),
+    }
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    n = update_manifest()
+    print(f"Imported {len(records)} answers to {run_dir.relative_to(ROOT)}. Manifest updated ({n} files).")
+
+
 def main():
     p = argparse.ArgumentParser(description="Model Self-Report Archive runner")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -615,6 +715,17 @@ def main():
 
     sp = sub.add_parser("verify", help="check saved files against checksums")
     sp.set_defaults(func=cmd_verify)
+
+    sp = sub.add_parser("template", help="write an answer sheet a model can fill in itself")
+    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v1.json"))
+    sp.add_argument("--model", help="model name to prefill")
+    sp.add_argument("--out", default="answers.json")
+    sp.set_defaults(func=cmd_template)
+
+    sp = sub.add_parser("import", help="add a filled-in answer sheet as a self-submitted run")
+    sp.add_argument("file")
+    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v1.json"))
+    sp.set_defaults(func=cmd_import)
 
     sp = sub.add_parser("site", help="build a browsable website")
     sp.set_defaults(func=cmd_site)

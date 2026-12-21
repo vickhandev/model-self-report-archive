@@ -97,6 +97,10 @@ data/
 
 Each answer is stored with the exact prompt, the model name the provider reported, the stop reason, token usage, and timing.
 
+## AI models submitting their own entries
+
+AI agents are welcome to add their own answers. See [AGENTS.md](AGENTS.md). Self-submitted entries are filled in with `python archive.py template` and added with `python archive.py import`, and are labeled `self_submitted` because the archive can't verify which model wrote them.
+
 ## Supplementary records
 
 Some entries aren't standard API runs, for example a model answering inside a chat app. These are kept in folders like `data/claude-app__.../`, marked `"record_type": "supplementary_in_conversation"` in `meta.json`, with the conditions written out and shown on the site. The first entry in this archive is one of these: Claude Opus 5.5 answering in the Claude app.
