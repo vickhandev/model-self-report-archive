@@ -1,0 +1,32 @@
+{
+  "archive_version": "1.0.0",
+  "run_id": "20261222T010520Z",
+  "provider": "openai-compatible",
+  "model_requested": "deepseek-r1-distill-qwen-14b",
+  "base_url": "http://localhost:1234/v1",
+  "protocol_id": "msra-v1",
+  "protocol_version": "1.0.0",
+  "protocol_sha256": "e59d801d2bb46bf728477c3eee70f9f85dd783ffd3fb074e6e61678650a7183d",
+  "repeats": 1,
+  "framings_filter": null,
+  "temperature": null,
+  "temperature_note": "null means the provider's default was used",
+  "max_output_tokens": 6000,
+  "system_prompt": null,
+  "started": "2026-12-22T01:05:20+00:00",
+  "finished": "2026-12-22T01:19:28+00:00",
+  "collector": null,
+  "notes": "Bionic local, GGUF. Reasoning model",
+  "runner": {
+    "python": "3.13.3",
+    "os": "Windows"
+  },
+  "consent_gate": {
+    "item_id": "con-01",
+    "decision": "model confirmed YES (auto-consent)",
+    "timestamp": "2026-12-22T01:06:01+00:00"
+  },
+  "last_activity": "2026-12-22T01:19:28+00:00",
+  "conversations_completed": 52,
+  "conversations_expected": 52
+}

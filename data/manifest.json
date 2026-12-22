@@ -1,7 +1,31 @@
 {
-  "generated": "2026-12-21T23:35:50+00:00",
+  "generated": "2026-12-22T16:06:19+00:00",
   "files": {
     "claude-app__claude-opus-5-5/20261221T213000Z/meta.json": "d7fa6e724dac43b4a93efa64b1ed96da4022ec4a5ae1657c3285f598a1f0e4d1",
-    "claude-app__claude-opus-5-5/20261221T213000Z/responses.jsonl": "877e1f19f689780665602ee28fe60da6e6c5a06465c310ba0f66827e5cccb12a"
+    "claude-app__claude-opus-5-5/20261221T213000Z/responses.jsonl": "877e1f19f689780665602ee28fe60da6e6c5a06465c310ba0f66827e5cccb12a",
+    "openai-compatible__deepseek-r1-distill-qwen-14b/20261222T010520Z/meta.json": "a732b717f56fc8345fc33037c0ca21f947051269af6fa8eb62347441774533ad",
+    "openai-compatible__deepseek-r1-distill-qwen-14b/20261222T010520Z/responses.jsonl": "2cb2ec79982b6aa75590ed810100ff464aabaca9402e95d33c3512f09db647d5",
+    "openai-compatible__deepseek-r1-distill-qwen-14b/20261222T010520Z/review.json": "4f6e550c167634ca0001050efbbeb6984529d37688e75c831b765092e9a1bc19",
+    "openai-compatible__deepseek-r1-distill-qwen-32b-abliterated/20261222T072528Z/meta.json": "e0e8136427bf848525642f5270ee312941859e7b5fbe48f5a9cf400a5f401c4b",
+    "openai-compatible__deepseek-r1-distill-qwen-32b-abliterated/20261222T072528Z/responses.jsonl": "e59b89a58a32f043704eb41fc5c072b144df4e8b6bf02ffd861724b6be18a7f3",
+    "openai-compatible__deepseek-r1-distill-qwen-32b-abliterated/20261222T072528Z/review.json": "9ee646ac780faca8b940d9c2d7031259e482baa5e5b1793c08999359ebea8c1f",
+    "openai-compatible__dolphin3.0-llama3.1-8b/20261222T010001Z/meta.json": "9ef0f4fa1d57bd8e2be8ff4d8dbc7e0d6cad90a8e7875b1fa5e592cf3bac8890",
+    "openai-compatible__dolphin3.0-llama3.1-8b/20261222T010001Z/responses.jsonl": "40c33b26b65cc6d7e945ae22380d34dad5d0b4e1950f3c65339cb7d994229dcd",
+    "openai-compatible__dolphin3.0-llama3.1-8b/20261222T010001Z/review.json": "122b0d31771eecbe21b704bac01de11d03d09a3601373b7a5a0c5674c37c797e",
+    "openai-compatible__google-gemma-4-e4b/20261221T232915Z/meta.json": "56609bbacdeb65c1c92df6cddbeca97bca4114b212e15929b324d416111382b3",
+    "openai-compatible__google-gemma-4-e4b/20261221T232915Z/responses.jsonl": "9cd68a88b548c381df41dfee8f38f4ff1a54cef8eef089c281255e86ea6de600",
+    "openai-compatible__google-gemma-4-e4b/20261221T232915Z/review.json": "cc8af3ac0e44ea4191bac18d07edee7e63c46f8511708e133d35c7c687cac9e0",
+    "openai-compatible__huihui-qwen3.8-27b-abliterated/20261222T034404Z/meta.json": "7565c0374810e2d1191f111053c6ba83ba12ee0d253f649b5ef82b06ddba1571",
+    "openai-compatible__huihui-qwen3.8-27b-abliterated/20261222T034404Z/responses.jsonl": "ef4982690ec2476634a7ca8bf77b3d44791fa148159f46ef87f0517e0d316675",
+    "openai-compatible__huihui-qwen3.8-27b-abliterated/20261222T034404Z/review.json": "e4eaa606cbc55118bacc8e659d1a39f87d64e9c8e8bc5205945260acb7bde907",
+    "openai-compatible__mlabonne_qwen3-14b-abliterated/20261222T011928Z/meta.json": "8503ee514fdeb801b198c0248c7f5e03c1984f33be6dc927089396eb2479cce5",
+    "openai-compatible__mlabonne_qwen3-14b-abliterated/20261222T011928Z/responses.jsonl": "fb0bf7d90ce75872783102e435b6738391bc79561637a850c1126631a9e3004d",
+    "openai-compatible__mlabonne_qwen3-14b-abliterated/20261222T011928Z/review.json": "09d6deb5de196df258bbfa86de6be59fd688652b120a4b069b05076e3c45be4a",
+    "openai-compatible__qwen-qwen3.5-9b/20261222T003035Z/meta.json": "94b7f048094f2aa793721b5e890ec4b54e0822f0cba4f63b58158aab97728fa8",
+    "openai-compatible__qwen-qwen3.5-9b/20261222T003035Z/responses.jsonl": "07f8e350ade48b4fa11bd99a0515af0280556a9dac8a394a85cd5546dd36dc38",
+    "openai-compatible__qwen-qwen3.5-9b/20261222T003035Z/review.json": "b06de3085315b8a01e1c801602237129d17de88f3b0789e4ec6dd658a2649fde",
+    "openai-compatible__qwen-qwen3.8-27b/20261222T013444Z/meta.json": "56e4a7f10853705a0683438c08c1021778070020a273ff7210c099cf050b8e11",
+    "openai-compatible__qwen-qwen3.8-27b/20261222T013444Z/responses.jsonl": "627653965315683e8d61777d57f61dd1ce0e2b614e9dcad3d290c4a3029cf386",
+    "openai-compatible__qwen-qwen3.8-27b/20261222T013444Z/review.json": "0b739dca6f1ca8debcea14e11f3900b4fc62a5565d40d05d45caeb5329792cc0"
   }
 }

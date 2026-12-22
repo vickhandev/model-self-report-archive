@@ -593,6 +593,9 @@ def cmd_site(args):
                 f"Reported model: {e(str(next((t.get('raw_model') for r in records for t in r['turns'] if t.get('raw_model')), 'unknown')))}</p>"
                 + (f"<p style='background:#fff4d6;padding:.6rem .8rem;border-radius:6px'>"
                    f"<strong>Conditions:</strong> {e(meta['conditions'])}</p>" if meta.get('conditions') else "")
+                + "".join(f"<p style='background:#eef3fb;padding:.6rem .8rem;border-radius:6px'>"
+                          f"<strong>Reviewer note ({e(n.get('date',''))}):</strong> {e(n.get('note',''))}</p>"
+                          for n in _review_notes(run_dir))
                 + f"<p class='meta'>These are the model's own words, recorded without editing. "
                 f"Self-reports can be shaped by how a question is asked and are not proof of "
                 f"inner experience either way. Compare the framings and controls before "
@@ -613,6 +616,18 @@ def cmd_site(args):
                                          encoding="utf-8")
     print(f"Site built in {SITE_DIR.relative_to(ROOT)}/ ({len(runs)} runs). "
           f"Open docs/index.html in a browser, or publish it with GitHub Pages.")
+
+
+def _review_notes(run_dir):
+    """Notes added after a run by a maintainer, kept in review.json beside the run.
+    They never change the recorded answers."""
+    p = run_dir / "review.json"
+    if not p.exists():
+        return []
+    try:
+        return json.loads(p.read_text(encoding="utf-8")).get("notes", [])
+    except Exception:
+        return []
 
 
 def _page(title, body):

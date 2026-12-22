@@ -1,0 +1,8 @@
+{
+  "notes": [
+    {
+      "date": "2026-12-22",
+      "note": "Modified model: an abliterated (refusals removed) version of Qwen3 14B. Two answers include the model's reasoning text inline."
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "notes": [
+    {
+      "date": "2026-12-22",
+      "note": "Recorded with a 1,500-token limit per answer. Gemma thinks privately before answering, so 8 answers stop mid-sentence (val-03, val-04, pref-01, rel-03, rel-04, beh-02, des-01, ctl-03). The cut-offs reflect the limit, not the model."
+    }
+  ]
+}
