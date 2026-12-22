@@ -764,6 +764,9 @@ def cmd_batch(args):
     started = now_iso()
     for entry in plan["models"]:
         cfg = {**defaults, **entry}
+        if not cfg.get("model"):
+            print(f"Skipping an entry with no model name: {entry}")
+            continue
         ns = argparse.Namespace(
             protocol=cfg.get("protocol", str(ROOT / "protocol" / "v1.json")),
             repeats=cfg.get("repeats"), framings=cfg.get("framings"),
