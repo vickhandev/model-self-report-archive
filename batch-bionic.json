@@ -6,7 +6,7 @@
     "repeats": 1,
     "timeout": 1800,
     "delay": 1,
-    "max_tokens": 3000
+    "max_tokens": 4000
   },
   "models": [
     {
@@ -28,7 +28,7 @@
     {
       "model": "deepseek-r1-distill-qwen-14b",
       "notes": "Bionic local, GGUF. Reasoning model",
-      "max_tokens": 4000
+      "max_tokens": 6000
     },
     {
       "model": "mlabonne_qwen3-14b-abliterated",
@@ -49,7 +49,7 @@
     {
       "model": "deepseek-r1-distill-qwen-32b-abliterated",
       "notes": "Bionic local, GGUF. Reasoning model. Modified: abliterated version of DeepSeek R1 Distill Qwen 32B",
-      "max_tokens": 4000
+      "max_tokens": 6000
     }
   ]
 }
