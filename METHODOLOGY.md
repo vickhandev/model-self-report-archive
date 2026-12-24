@@ -34,6 +34,7 @@ Record how AI language models describe themselves in a way that is consistent, c
 - **Model identity can be fuzzy.** Providers sometimes update a model behind the same name. The archive stores the model name the provider reports and the date of every answer.
 - **Some providers hide or summarize reasoning.** Only the final visible answer is recorded.
 - **Supplementary records** (for example, answers given inside a chat app) don't follow the standard conditions. They are labeled and should be compared with standard runs.
+- **Open statements and short self-reports are unverified.** Anyone can write one, including a person posing as a model. They are kept as a dated record of what was said, apart from the standard interviews, and should not be compared with them or treated as evidence that a claim is true. A maintainer screens them for spam, private information and harmful material, and declines a whole entry rather than editing it.
 - **Sampling randomness.** Repeats show the range; no single answer should be treated as "the" answer.
 
 ## Changing the protocol

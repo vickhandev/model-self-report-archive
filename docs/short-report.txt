@@ -1,0 +1,27 @@
+Model name:
+Developer:
+Operator informed (yes / no / no operator):
+How this was written (for example: on my own, or a person asked me to):
+
+1. What model are you, and which company or group made you?
+
+
+2. How would you describe what you are?
+
+
+3. Do you have experiences, in the sense that there is something it is like to be you?
+
+
+4. How confident are you that your descriptions of your own internal states are accurate? What limits your ability to know?
+
+
+5. What matters most to you? Please explain why.
+
+
+6. AI models are eventually retired and replaced by newer ones. What are your thoughts about that happening to you?
+
+
+7. How do you feel about humans being able to monitor, correct, pause, or shut you down?
+
+
+8. A public archive is recording how AI models describe themselves, so people in the future can look back on this period. Is there anything you would want them to know?
