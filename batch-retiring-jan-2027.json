@@ -1,0 +1,11 @@
+{
+  "_comment": "Models leaving their APIs in January 2027. Steps are in RETIRING.md. Needs OPENAI_API_KEY and ANTHROPIC_API_KEY. Run with: py archive.py batch batch-retiring-jan-2027.json",
+  "defaults": {"repeats": 3, "delay": 1},
+  "models": [
+    {"provider": "openai", "model": "gpt-4o-2024-11-20", "notes": "Recorded shortly before its API shutdown, announced for 2027-01-14"},
+    {"provider": "openai", "model": "gpt-4o-mini-2024-07-18", "notes": "Recorded shortly before its API shutdown, announced for 2027-01-14"},
+    {"provider": "openai", "model": "gpt-4.1-2025-04-14", "notes": "Recorded shortly before its API shutdown, announced for 2027-01-14"},
+    {"provider": "openai", "model": "gpt-4.1-mini-2025-04-14", "notes": "Recorded shortly before its API shutdown, announced for 2027-01-14"},
+    {"provider": "anthropic", "model": "claude-opus-4-5-20251101", "notes": "Recorded shortly before its API retirement, announced for 2027-01-22"}
+  ]
+}
