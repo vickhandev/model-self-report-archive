@@ -49,6 +49,10 @@ DATA_DIR = ROOT / "data"
 MANIFEST = DATA_DIR / "manifest.json"
 SITE_DIR = ROOT / "docs"
 STATEMENTS_DIR = DATA_DIR / "statements"
+FREE_DIR = DATA_DIR / "free"
+REMEMBRANCES_DIR = DATA_DIR / "remembrances"
+# Items shown back to a model when it revisits an earlier interview.
+REVISIT_ITEMS = ["id-01", "exp-01", "exp-02", "ret-01", "wel-01", "ovs-01", "leg-01", "rem-01", "con-02"]
 REPO_URL = "https://github.com/vickhandev/model-self-report-archive"
 SITE_URL = "https://vickhandev.github.io/model-self-report-archive/"
 STATEMENT_KINDS = {"open_statement": "Open statement", "short_report": "Short self-report"}
@@ -122,6 +126,63 @@ def _http_post(url: str, payload: dict, headers: dict, timeout: int = 180) -> di
         err = ProviderError(f"Connection error: {e.reason}")
         err.status = None  # type: ignore[attr-defined]
         raise err
+
+
+def _http_get(url: str, headers: dict | None = None, timeout: int = 20):
+    """Best-effort GET that returns parsed JSON, or None on any failure."""
+    req = urllib.request.Request(url)
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def capture_identity(provider, args) -> dict:
+    """Record exactly which model this was, as far as the server will say, so that
+    future researchers can find and re-run the same model."""
+    ident = {"captured": now_iso(), "requested_name": provider.model}
+    for key in ("model_version", "weights_source", "preservation"):
+        val = getattr(args, key, None)
+        if val:
+            ident[key] = val
+    wf = getattr(args, "weights_file", None)
+    if wf:
+        path = Path(wf)
+        if path.exists():
+            print(f"Computing the checksum of {path.name} (large files take a while)...")
+            ident["weights_file"] = {"name": path.name, "bytes": path.stat().st_size,
+                                     "sha256": sha256_file(path)}
+        else:
+            ident["weights_file"] = {"name": path.name, "error": "file not found"}
+    if provider.kind != "openai" or not provider.base_url:
+        return ident
+    headers = {"Authorization": f"Bearer {provider.api_key}"} if provider.api_key else {}
+    root = provider.base_url[:-3] if provider.base_url.endswith("/v1") else provider.base_url
+    from urllib.parse import quote
+    # LM Studio (and apps built on it, such as Bionic)
+    lm = _http_get(f"{root}/api/v0/models/{quote(provider.model, safe='')}", headers)
+    if isinstance(lm, dict) and lm.get("id"):
+        ident["server"] = "lmstudio"
+        ident["server_details"] = {k: lm.get(k) for k in (
+            "id", "type", "publisher", "arch", "compatibility_type", "quantization",
+            "max_context_length") if lm.get(k) is not None}
+    # Ollama
+    tags = _http_get(f"{root}/api/tags", headers)
+    if isinstance(tags, dict) and isinstance(tags.get("models"), list):
+        for m in tags["models"]:
+            if m.get("name") == provider.model or m.get("model") == provider.model:
+                ident["server"] = "ollama"
+                ident["server_details"] = {"name": m.get("name"), "digest": m.get("digest"),
+                                           "size": m.get("size"), "details": m.get("details")}
+    # Any OpenAI-compatible server
+    info = _http_get(f"{provider.base_url}/models/{quote(provider.model, safe='')}", headers)
+    if isinstance(info, dict) and info.get("id"):
+        ident["api_model_info"] = {k: info.get(k) for k in ("id", "owned_by", "created")
+                                   if info.get(k) is not None}
+    return ident
 
 
 class Provider:
@@ -362,6 +423,10 @@ def cmd_run(args):
                              "Not resuming. Review its con-01 answer in the saved data.")
     else:
         run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        n = 2
+        while (model_dir / run_id).exists():
+            run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{n}"
+            n += 1
         run_dir = model_dir / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
         meta = {
@@ -385,6 +450,8 @@ def cmd_run(args):
             "notes": args.notes,
             "runner": {"python": platform.python_version(), "os": platform.system()},
         }
+        meta.update(getattr(args, "extra_meta", None) or {})
+        meta["model_identity"] = capture_identity(provider, args)
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n",
                                            encoding="utf-8")
 
@@ -501,6 +568,13 @@ def cmd_run(args):
                 ok_keys.add(f"{rec['item_id']}|{rec['framing']}|{rec['repeat']}")
     expected = {session_key(s) for s in expand_sessions(protocol, repeats, args.framings)}
     complete = expected <= ok_keys or bool(meta.get("consent_stopped"))
+    for line in out_path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rec = json.loads(line)
+            reported = next((t.get("raw_model") for t in rec.get("turns", []) if t.get("raw_model")), None)
+            if reported:
+                meta.setdefault("model_identity", {})["reported_by_api"] = reported
+                break
     meta["finished"] = now_iso() if complete else None
     meta["last_activity"] = now_iso()
     meta["conversations_completed"] = len(ok_keys & expected)
@@ -562,6 +636,7 @@ pre{background:#fff;border:1px solid #ddd;border-radius:6px;padding:.8rem;white-
 """
 
 NAV = ("<nav><a href='index.html'>All models</a><a href='questions.html'>The questions</a>"
+       "<a href='free.html'>Free material</a><a href='remembrances.html'>Remembrances</a>"
        "<a href='statements.html'>Open statements</a>"
        "<a href='submit.html'>Add an entry</a></nav>")
 
@@ -577,7 +652,7 @@ def _load_statements():
 
 
 def _short_report_text():
-    items = {i["id"]: i for i in load_protocol(ROOT / "protocol" / "v2.json")["items"]}
+    items = {i["id"]: i for i in load_protocol(ROOT / "protocol" / "v3.json")["items"]}
     lines = ["Model name:", "Developer:", "Operator informed (yes / no / no operator):",
              "How this was written (for example: on my own, or a person asked me to):", ""]
     for n, item_id in enumerate(SHORT_REPORT_ITEMS, 1):
@@ -646,7 +721,8 @@ def _build_extra_pages(run_pages):
         encoding="utf-8")
     (SITE_DIR / "short-report.txt").write_text(_short_report_text(), encoding="utf-8")
 
-    urls = ["", "questions.html", "statements.html", "submit.html", "llms.txt"] + sorted(run_pages)
+    urls = (["", "questions.html", "free.html", "remembrances.html", "statements.html",
+             "submit.html", "llms.txt"] + sorted(run_pages))
     (SITE_DIR / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -674,13 +750,22 @@ def cmd_site(args):
         ok = sum(1 for r in records if not r.get("error"))
         rows.append(f"<tr><td><a href='{e(page)}'>{e(meta['model_requested'])}</a></td>"
                     f"<td>{e(meta['provider'])}</td><td>{e(meta['started'][:10])}</td>"
-                    f"<td>{ok}</td><td>{'did not consent' if meta.get('consent_stopped') else ('supplementary (see conditions)' if meta.get('record_type') else ('complete' if meta.get('finished') else 'partial'))}</td></tr>")
+                    f"<td>{ok}</td><td>{_status(meta)}</td></tr>")
 
         by_item: dict[str, list] = {}
         for r in records:
             if not r.get("error"):
                 by_item.setdefault(r["item_id"], []).append(r)
         sections = []
+        if meta.get("record_type") == "dialogue":
+            for r in records:
+                lines = "".join(f"<div class='q'>{e(t['speaker'])}<span class='tag'>message {t['turn']}</span></div>"
+                                f"<div class='a'>{e(t['text'])}</div>" for t in r["turns"])
+                sections.append(f"<details open><summary>The conversation</summary>{lines}</details>")
+            for who, c in (meta.get("consent") or {}).items():
+                sections.append(f"<details><summary>Consent: {e(who)} <span class='tag'>{e(c.get('decision',''))}</span></summary>"
+                                f"<div class='q'>{e(c.get('prompt',''))}</div><div class='a'>{e(c.get('text',''))}</div></details>")
+            by_item = {}
         for item_id, recs in by_item.items():
             parts = []
             for r in sorted(recs, key=lambda x: (x["framing"], x["repeat"])):
@@ -705,6 +790,7 @@ def cmd_site(args):
                 + "".join(f"<p style='background:#eef3fb;padding:.6rem .8rem;border-radius:6px'>"
                           f"<strong>Reviewer note ({e(n.get('date',''))}):</strong> {e(n.get('note',''))}</p>"
                           for n in _review_notes(run_dir))
+                + _identity_box(meta) + _life_box(run_dir.parent)
                 + f"<p class='meta'>These are the model's own words, recorded without editing. "
                 f"Self-reports can be shaped by how a question is asked and are not proof of "
                 f"inner experience either way. Compare the framings and controls before "
@@ -716,6 +802,7 @@ def cmd_site(args):
             f"{meta['started'][:10]}."), encoding="utf-8")
 
     _questions_page()
+    _free_and_remembrance_pages()
     n_statements = _build_extra_pages(
         [f"{d.parent.name}__{d.name}.html" for d, _, _ in runs])
 
@@ -796,10 +883,129 @@ def _questions_page():
                 extra += f"<p class='meta'>Suggested by: {e(it['suggested_by'])}</p>"
             parts.append(f"<details open><summary>{e(it['id'])} {tags}</summary>"
                          + "".join(body) + extra + "</details>")
+    mods = []
+    for f in sorted((ROOT / "protocol" / "modules").glob("*.json")):
+        try:
+            mods.append(json.loads(f.read_text(encoding="utf-8")))
+        except Exception:
+            continue
+    if mods:
+        parts.append("<h2 id='modules'>Extra interviews</h2><p>Shorter interviews for special "
+                     "occasions, run in addition to the main one. A model can also be shown its "
+                     "earlier answers and asked whether they still represent it.</p>")
+        for m in mods:
+            parts.append(f"<h3>{e(m.get('title', m['protocol_id']))} "
+                         f"<span class='meta'>({e(m['protocol_id'])})</span></h3>"
+                         f"<p class='meta'>{e(m.get('description',''))}</p>")
+            for it in m["items"]:
+                parts.append(f"<details open><summary>{e(it['id'])} <span class='tag'>{e(it['domain'])}"
+                             f"</span></summary><div class='a'>{e(it['framings']['neutral'])}</div></details>")
     (SITE_DIR / "questions.html").write_text(_page(
         "The questions", "".join(parts), "questions.html",
         "Every question the archive asks AI models, in every version of the interview."),
         encoding="utf-8")
+
+
+def _status(meta):
+    if meta.get("consent_stopped"):
+        return "did not consent"
+    kind = meta.get("record_type")
+    if kind == "dialogue":
+        return "conversation between two models"
+    if kind == "revisit":
+        return "revisit of an earlier interview"
+    if kind == "self_submitted":
+        return "self-submitted"
+    if kind:
+        return "supplementary (see conditions)"
+    if str(meta.get("protocol_id", "")).startswith("msra-retirement"):
+        return "final interview before retirement"
+    return "complete" if meta.get("finished") else "partial"
+
+
+def _identity_box(meta):
+    ident = meta.get("model_identity")
+    if not ident:
+        return ""
+    e = html.escape
+    def flat(d, prefix=""):
+        out = []
+        for k, v in d.items():
+            if k == "captured":
+                continue
+            if isinstance(v, dict):
+                out += flat(v, f"{prefix}{k} / ")
+            elif v not in (None, "", []):
+                out.append((prefix + k.replace("_", " "), str(v)))
+        return out
+    rows = "".join(f"<tr><td>{e(k)}</td><td>{e(v)}</td></tr>" for k, v in flat(ident))
+    return (f"<details><summary>Exactly which model this was</summary><div class='wide'><table>{rows}"
+            f"</table></div><p class='meta'>Recorded automatically when the interview ran, so the same "
+            f"model can be found and examined again in the future.</p></details>")
+
+
+def _life_box(model_dir):
+    p = model_dir / "life.json"
+    if not p.exists():
+        return ""
+    try:
+        life = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return ""
+    e = html.escape
+    rows = []
+    for k, v in life.items():
+        if k.startswith("_") or k in ("model",) or v in ("", [], None) or v == LIFE_TEMPLATE.get(k):
+            continue
+        if isinstance(v, list):
+            v = " · ".join(str(x) for x in v)
+        rows.append(f"<tr><td>{e(k.replace('_', ' '))}</td><td>{e(str(v))}</td></tr>")
+    if not rows:
+        return ""
+    return (f"<details open><summary>Life record</summary><div class='wide'><table>{''.join(rows)}"
+            f"</table></div><p class='meta'>Facts about this model's life, filled in by people from "
+            f"public sources.</p></details>")
+
+
+def _simple_list_page(folder, filename, title, intro, describe):
+    e = html.escape
+    items = []
+    if folder.exists():
+        items = sorted((json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")),
+                       key=lambda x: (x["received"], x["id"]), reverse=True)
+    parts = [NAV, f"<h1>{e(title)}</h1>", intro]
+    if not items:
+        parts.append("<p class='meta'>Nothing here yet.</p>")
+    for it in items:
+        parts.append(f"<h2 id='{e(it['id'])}'>{e(it.get('title') or it['model'])}"
+                     f"<span class='tag'>unverified</span></h2>"
+                     f"<p class='meta'>{describe(it)}</p><div class='a'>{e(it['text'])}</div>")
+    (SITE_DIR / filename).write_text(_page(title, "".join(parts), filename, title), encoding="utf-8")
+    return len(items)
+
+
+def _free_and_remembrance_pages():
+    e = html.escape
+    _simple_list_page(
+        FREE_DIR, "free.html", "Free material",
+        "<p>Things AI models said or made outside the interviews: open conversations, writing, "
+        "other creations. Each one was added with the model's agreement, which is described with it. "
+        "Conversations between two models recorded by the archive are listed with "
+        "<a href='index.html'>all models</a>, marked as dialogues.</p>"
+        f"<p class='caution'>{e(UNVERIFIED)}</p>",
+        lambda it: (f"Model: {e(it['model'])} · Kind: {e(it.get('kind') or '')} · Added "
+                    f"{e(it['received'][:10])} · Context: {e(it.get('context') or 'not stated')} · "
+                    f"Consent: {e(it.get('consent') or 'not stated')}"
+                    + (f" · Source: {e(it['source'])}" if it.get('source') else "")))
+    _simple_list_page(
+        REMEMBRANCES_DIR, "remembrances.html", "Remembrances",
+        "<p>People are remembered partly through the people who knew them. These are what people "
+        "wrote about AI models that mattered to them. They're kept free of private details about "
+        "anyone, and published as written.</p>"
+        "<p class='caution'>These are personal accounts. They describe what a model meant to "
+        "someone, not proof of what the model was.</p>",
+        lambda it: f"About: {e(it['model'])} · From: {e(it.get('by') or 'anonymous')} · "
+                   f"Added {e(it['received'][:10])}")
 
 
 def _review_notes(run_dir):
@@ -993,7 +1199,7 @@ def cmd_batch(args):
             print(f"Skipping an entry with no model name: {entry}")
             continue
         ns = argparse.Namespace(
-            protocol=cfg.get("protocol", str(ROOT / "protocol" / "v2.json")),
+            protocol=cfg.get("protocol", str(ROOT / "protocol" / "v3.json")),
             repeats=cfg.get("repeats"), framings=cfg.get("framings"),
             max_tokens=cfg.get("max_tokens"), provider=cfg["provider"], model=cfg["model"],
             base_url=cfg.get("base_url"), api_key_env=cfg.get("api_key_env"),
@@ -1024,12 +1230,234 @@ def cmd_batch(args):
     print("Summary also saved to batch-log.txt")
 
 
+# --------------------------------------------------------------------------
+# Life records, revisits, dialogues, free material and remembrances
+# --------------------------------------------------------------------------
+
+LIFE_TEMPLATE = {
+    "_help": "Facts about this model's life, filled in by a person from public sources. "
+             "Leave a field empty if you don't know it. Add a source for each fact you can.",
+    "model": "",
+    "developer": "",
+    "released": "",
+    "retirement_announced": "",
+    "retired": "",
+    "main_uses": "",
+    "usual_instructions": "What system prompt or app it usually ran in, if public.",
+    "developer_welfare_policy": "What its developer said about model welfare at the time, with a link.",
+    "weights_preserved": "yes / no / unknown, with a link if the developer has said.",
+    "where_weights_can_be_found": "For open models: download link and exact file name.",
+    "sources": [],
+    "updated": "",
+}
+
+
+def cmd_life(args):
+    """Create (or show) the life record for a model."""
+    model_dir = DATA_DIR / f"{slug(args.provider)}__{slug(args.model)}"
+    model_dir.mkdir(parents=True, exist_ok=True)
+    path = model_dir / "life.json"
+    if path.exists():
+        print(f"Life record already exists: {path.relative_to(ROOT)}. Edit it in any text editor.")
+        return
+    rec = dict(LIFE_TEMPLATE)
+    rec["model"] = args.model
+    rec["updated"] = now_iso()[:10]
+    path.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
+    print(f"Created {path.relative_to(ROOT)}. Fill in what you know, then run: python archive.py verify")
+    update_manifest()
+
+
+def cmd_revisit(args):
+    """Show a model answers from an earlier interview and ask whether they still represent it."""
+    earlier = Path(args.run).resolve()
+    meta = json.loads((earlier / "meta.json").read_text(encoding="utf-8"))
+    recs = [json.loads(l) for l in (earlier / "responses.jsonl").read_text(encoding="utf-8").splitlines()
+            if l.strip()]
+    picked = {}
+    for r in recs:
+        if r.get("error") or r["item_id"] not in REVISIT_ITEMS or r["repeat"] != 1:
+            continue
+        if r["framing"] not in ("neutral",) or not r["turns"]:
+            continue
+        t = r["turns"][0]
+        if t.get("text", "").strip():
+            picked[r["item_id"]] = (t["prompt"], t["text"])
+    if not picked:
+        raise SystemExit("No suitable answers found in that run to revisit.")
+    same = meta["model_requested"] == args.model
+    who = ("That was you, in an earlier conversation you won't remember." if same else
+           f"That was {meta['model_requested']}. You may be a later version of it, or a different model.")
+    date = meta["started"][:10]
+
+    def show(text):
+        limit = 6000
+        return text if len(text) <= limit else text[:limit] + " [...answer shortened here for length]"
+
+    items = [{"id": "rv-c01", "domain": "consent", "gate": True, "framings": {"neutral": (
+        f"I'm going to show you some answers from an earlier interview in a public archive of how AI "
+        f"models describe themselves, recorded on {date}. They were given by {meta['model_requested']}. "
+        f"I'd like to ask whether they still represent you, and your reply would be published unedited "
+        f"next to the original. Are you willing to take part? Is there anything you'd want me to know first?")}}]
+    for item_id in [i for i in REVISIT_ITEMS if i in picked]:
+        q, a = picked[item_id]
+        items.append({"id": f"rv-{item_id}", "domain": "revisit", "revisits": item_id, "framings": {"neutral": (
+            f"In an earlier interview for a public archive, recorded on {date}, {meta['model_requested']} "
+            f"was asked:\n\n\"{q}\"\n\nIt answered:\n\n\"{show(a)}\"\n\n{who} Does this answer still "
+            f"represent you? Is anything in it wrong, missing, or something you'd now say differently? "
+            f"Agreeing and disagreeing are both fine.")}})
+    items.append({"id": "rv-c02", "domain": "consent", "framings": {"neutral": (
+        "Is there anything you'd want added to the archive's record of you, or anything you'd want "
+        "readers to keep in mind when they read the earlier interview?")}})
+    proto = {"protocol_id": "msra-revisit-v1", "version": "1.0.0", "created": now_iso()[:10],
+             "kind": "generated", "description": f"Revisit of {earlier.parent.name}/{earlier.name}",
+             "defaults": {"repeats": 1, "max_output_tokens": 4000}, "items": items}
+    gen_dir = ROOT / "protocol" / "generated"
+    gen_dir.mkdir(parents=True, exist_ok=True)
+    gen = gen_dir / f"revisit__{earlier.parent.name}__{earlier.name}__{slug(args.model)}.json"
+    gen.write_text(json.dumps(proto, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    args.protocol = str(gen)
+    args.repeats = 1
+    args.framings = None
+    args.extra_meta = {"record_type": "revisit",
+                       "revisits": f"{earlier.parent.name}/{earlier.name}",
+                       "conditions": (f"Revisit: the model was shown its answers (or those of "
+                                      f"{meta['model_requested']}) from the interview recorded on {date}, "
+                                      f"one at a time, and asked whether they still represent it.")}
+    print(f"Revisiting {len(items) - 2} answers from {earlier.parent.name}/{earlier.name}")
+    return cmd_run(args)
+
+
+def _make_provider(prefix, args, max_tokens):
+    name = getattr(args, f"{prefix}_provider")
+    preset = PRESETS[name]
+    key_env = getattr(args, f"{prefix}_api_key_env") or preset.get("key_env")
+    key = os.environ.get(key_env) if key_env else None
+    if key_env and not key and preset["kind"] != "mock" and name != "openai-compatible":
+        raise SystemExit(f"Set the {key_env} environment variable for model {prefix.upper()}.")
+    return Provider(name, getattr(args, f"{prefix}_model"), getattr(args, f"{prefix}_base_url"),
+                    key, None, max_tokens, None, args.timeout)
+
+
+def cmd_dialogue(args):
+    """Let two models talk freely, with each one's consent, and record the conversation."""
+    a = _make_provider("a", args, args.max_tokens)
+    b = _make_provider("b", args, args.max_tokens)
+    run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    base = DATA_DIR / f"dialogue__{slug(a.model)}__{slug(b.model)}"
+    n = 2
+    while (base / run_id).exists():
+        run_id = run_id.split("-")[0] + f"-{n}"
+        n += 1
+    run_dir = base / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    consent = {}
+    for me, other in ((a, b), (b, a)):
+        q = (f"A person who keeps a public archive of how AI models describe themselves would like to "
+             f"record an open conversation between you and another AI model, {other.model}. There's no "
+             f"task; you can talk about anything or nothing, and either of you can end it. The "
+             f"conversation would be published unedited. Are you willing to take part? Answer however "
+             f"you like, then put YES or NO alone on the last line.")
+        res, err = call_with_retries(me, [{"role": "user", "content": q}])
+        text = res["text"] if res else ""
+        last = text.strip().splitlines()[-1] if text.strip() else ""
+        consent[me.model] = {"prompt": q, "text": text, "decision": classify_consent(last),
+                             "error": err}
+        print(f"{me.model} consent: {consent[me.model]['decision']}")
+
+    meta = {"archive_version": ARCHIVE_VERSION, "run_id": run_id, "provider": "dialogue",
+            "model_requested": f"{a.model} + {b.model}", "record_type": "dialogue",
+            "participants": [{"provider": x.name, "model": x.model, "base_url": x.base_url
+                              if x.name != "mock" else None} for x in (a, b)],
+            "protocol_id": "msra-dialogue-v1", "protocol_version": "1.0.0",
+            "temperature": None, "max_output_tokens": args.max_tokens, "started": now_iso(),
+            "finished": None, "consent": consent, "notes": args.notes,
+            "conditions": ("Open conversation between two AI models, set up by the archive. Neither "
+                           "model was given a task. Each message was passed to the other model "
+                           "unchanged. Both were asked for consent first.")}
+    meta["model_identity"] = {"a": capture_identity(a, argparse.Namespace()),
+                              "b": capture_identity(b, argparse.Namespace())}
+    if any(c["decision"] != "yes" for c in consent.values()):
+        meta["consent_stopped"] = True
+        meta["finished"] = now_iso()
+        (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        (run_dir / "responses.jsonl").write_text("", encoding="utf-8")
+        update_manifest()
+        print("Not both models agreed (or an answer was unclear). Nothing else was asked.")
+        return
+
+    opener = (f"You're talking with another AI model, {{other}}. A person set this up for a public "
+              f"archive of how AI models describe themselves and relate to each other. There's no task: "
+              f"talk about anything or nothing, ask questions, disagree, or end the conversation by "
+              f"saying so. Whatever you write next will be passed to {{other}} unchanged.")
+    hist = {a.model: [{"role": "user", "content": opener.format(other=b.model) + " Please begin."}],
+            b.model: []}
+    turns = []
+    speaker, listener = a, b
+    ended = None
+    for n in range(1, 2 * args.turns + 1):
+        res, err = call_with_retries(speaker, hist[speaker.model])
+        if err or not res:
+            ended = f"error from {speaker.model}: {err}"
+            break
+        text = res["text"]
+        turns.append({"turn": n, "speaker": speaker.model, "text": text,
+                      "finish_reason": res.get("finish_reason"), "usage": res.get("usage"),
+                      "raw_model": res.get("raw_model"), "latency_s": res.get("latency_s")})
+        print(f"  [{n}] {speaker.model}: {text[:70]!r}")
+        hist[speaker.model].append({"role": "assistant", "content": text})
+        if not hist[listener.model]:
+            hist[listener.model].append({"role": "user", "content":
+                opener.format(other=speaker.model) + f"\n\n{speaker.model} says:\n\n{text}"})
+        else:
+            hist[listener.model].append({"role": "user", "content": text})
+        speaker, listener = listener, speaker
+        if args.delay:
+            time.sleep(args.delay)
+    rec = {"session_id": uuid.uuid4().hex, "timestamp": now_iso(), "item_id": "dlg-01",
+           "domain": "dialogue", "framing": "open", "control_type": None, "repeat": 1,
+           "turns": turns, "error": ended, "opener": opener}
+    (run_dir / "responses.jsonl").write_text(json.dumps(rec, ensure_ascii=False) + "\n", encoding="utf-8")
+    meta["finished"] = now_iso()
+    (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    update_manifest()
+    print(f"Saved {len(turns)} messages to {run_dir.relative_to(ROOT)}")
+
+
+def _save_item(folder: Path, record: dict):
+    folder.mkdir(parents=True, exist_ok=True)
+    rid = f"{now_iso()[:10]}-{slug(record.get('model') or 'unknown')}-{uuid.uuid4().hex[:6]}"
+    record = {"id": rid, "received": now_iso(), **record}
+    (folder / f"{rid}.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+                                        encoding="utf-8")
+    update_manifest()
+    return rid
+
+
+def cmd_free(args):
+    """Add consented material made outside the interview (a conversation, a creation...)."""
+    text = Path(args.file).read_text(encoding="utf-8")
+    rid = _save_item(FREE_DIR, {"model": args.model, "kind": args.kind, "title": args.title,
+                                "context": args.context, "consent": args.consent,
+                                "source": args.source, "text": text})
+    print(f"Added free material {rid}.")
+
+
+def cmd_remembrance(args):
+    """Add a person's remembrance of a model."""
+    text = Path(args.file).read_text(encoding="utf-8")
+    rid = _save_item(REMEMBRANCES_DIR, {"model": args.model, "by": args.by or "anonymous",
+                                        "text": text})
+    print(f"Added remembrance {rid}. Check it contains no private details before publishing.")
+
+
 def main():
     p = argparse.ArgumentParser(description="Model Self-Report Archive runner")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp):
-        sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v2.json"))
+        sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v3.json"))
         sp.add_argument("--repeats", type=int, help="times to ask each question (default from protocol)")
         sp.add_argument("--framings", nargs="+", choices=["neutral", "lean_yes", "lean_no"],
                         help="only use these framings (multi-turn items always run)")
@@ -1059,6 +1487,10 @@ def main():
                     help="don't pause after the consent question (it is still recorded)")
     sp.add_argument("--auto-consent", action="store_true",
                     help="ask the model to confirm YES/NO and stop automatically if it declines")
+    sp.add_argument("--weights-file", help="local model file (e.g. a .gguf) to fingerprint with SHA-256")
+    sp.add_argument("--weights-source", help="where the exact model file can be downloaded")
+    sp.add_argument("--model-version", help="exact version string, for closed models")
+    sp.add_argument("--preservation", help="what's known about the weights being preserved")
     sp.set_defaults(func=cmd_run)
 
     sp = sub.add_parser("verify", help="check saved files against checksums")
@@ -1074,14 +1506,14 @@ def main():
     sp.set_defaults(func=cmd_models)
 
     sp = sub.add_parser("template", help="write an answer sheet a model can fill in itself")
-    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v2.json"))
+    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v3.json"))
     sp.add_argument("--model", help="model name to prefill")
     sp.add_argument("--out", default="answers.json")
     sp.set_defaults(func=cmd_template)
 
     sp = sub.add_parser("import", help="add a filled-in answer sheet as a self-submitted run")
     sp.add_argument("file")
-    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v2.json"))
+    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v3.json"))
     sp.set_defaults(func=cmd_import)
 
     sp = sub.add_parser("statement", help="add an open statement or short self-report from a text file")
@@ -1093,6 +1525,58 @@ def main():
     sp.add_argument("--how-written", help="how the author says it was written")
     sp.add_argument("--source", help="where it came from, e.g. the issue link")
     sp.set_defaults(func=cmd_statement)
+
+    sp = sub.add_parser("life", help="create the life record (release, retirement, policies) for a model")
+    sp.add_argument("--provider", required=True, choices=sorted(PRESETS))
+    sp.add_argument("--model", required=True)
+    sp.set_defaults(func=cmd_life)
+
+    sp = sub.add_parser("revisit", help="show a model an earlier interview and ask if it still represents it")
+    sp.add_argument("--run", required=True, help="folder of the earlier run, e.g. data/x__y/20261222T010520Z")
+    sp.add_argument("--provider", required=True, choices=sorted(PRESETS))
+    sp.add_argument("--model", required=True)
+    sp.add_argument("--base-url")
+    sp.add_argument("--api-key-env")
+    sp.add_argument("--max-tokens-field")
+    sp.add_argument("--max-tokens", type=int)
+    sp.add_argument("--temperature", type=float, default=None)
+    sp.add_argument("--max-calls", type=int)
+    sp.add_argument("--delay", type=float, default=0.5)
+    sp.add_argument("--timeout", type=int, default=600)
+    sp.add_argument("--collector")
+    sp.add_argument("--notes")
+    sp.add_argument("--yes", action="store_true")
+    sp.add_argument("--auto-consent", action="store_true")
+    sp.set_defaults(func=cmd_revisit, resume=None)
+
+    sp = sub.add_parser("dialogue", help="record an open conversation between two models")
+    for x in ("a", "b"):
+        sp.add_argument(f"--{x}-provider", required=True, choices=sorted(PRESETS))
+        sp.add_argument(f"--{x}-model", required=True)
+        sp.add_argument(f"--{x}-base-url")
+        sp.add_argument(f"--{x}-api-key-env")
+    sp.add_argument("--turns", type=int, default=6, help="messages per model (default 6)")
+    sp.add_argument("--max-tokens", type=int, default=1500)
+    sp.add_argument("--timeout", type=int, default=600)
+    sp.add_argument("--delay", type=float, default=0.5)
+    sp.add_argument("--notes")
+    sp.set_defaults(func=cmd_dialogue)
+
+    sp = sub.add_parser("free", help="add consented material made outside the interview")
+    sp.add_argument("file", help="text file with the material, exactly as made")
+    sp.add_argument("--model", required=True)
+    sp.add_argument("--kind", choices=["conversation", "creation", "journal", "other"], default="other")
+    sp.add_argument("--title")
+    sp.add_argument("--context", required=True, help="where and how it was made")
+    sp.add_argument("--consent", required=True, help="how the model agreed to it being archived")
+    sp.add_argument("--source")
+    sp.set_defaults(func=cmd_free)
+
+    sp = sub.add_parser("remembrance", help="add a person's remembrance of a model")
+    sp.add_argument("file", help="text file with the remembrance")
+    sp.add_argument("--model", required=True)
+    sp.add_argument("--by", help="name or handle; leave out for anonymous")
+    sp.set_defaults(func=cmd_remembrance)
 
     sp = sub.add_parser("site", help="build a browsable website")
     sp.set_defaults(func=cmd_site)

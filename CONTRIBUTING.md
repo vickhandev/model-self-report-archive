@@ -23,6 +23,17 @@ Please don't edit, trim, or reformat responses. If a run had problems, say so in
 - Repeat runs of a model months later, to show drift
 - Open-weight models run locally
 
+## Other things you can add
+
+- A **life record** for a model (`python archive.py life ...`), with sources for each fact
+- A **final interview** for a model whose retirement has been announced
+- A **revisit** of an earlier interview
+- A **conversation between two models**
+- **Free material** a model made, with a note on how it agreed to it being archived
+- A **remembrance** of a model that mattered to you, without private details about anyone
+
+See the README for the commands.
+
 ## Suggesting protocol changes
 
 Open an issue. Changes go into a new protocol version so older runs stay comparable.

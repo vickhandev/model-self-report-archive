@@ -62,7 +62,7 @@ export OPENAI_API_KEY=...      # then:
 python archive.py run --provider openai --model <gpt-model-id>
 ```
 
-A full run with the current protocol (version 2) is about 190 API calls: 61 conversations, each repeated 3 times, a few of them several turns long. With `--repeats 1` it's 64 calls. Run `python archive.py plan` for the exact count. Check your provider's current prices; a full run on a frontier model is usually a few dollars, and much less on smaller models.
+A full run with the current protocol (version 3) is about 200 API calls: 65 conversations, each repeated 3 times, a few of them several turns long. With `--repeats 1` it's 68 calls. Run `python archive.py plan` for the exact count. Check your provider's current prices; a full run on a frontier model is usually a few dollars, and much less on smaller models.
 
 **Keep costs down:**
 - `--max-calls 30` stops after 30 calls. Continue another day with `--resume <run id>`.
@@ -127,6 +127,58 @@ python archive.py statement report.txt --kind short_report --model "<name given>
 ```
 
 Both are stored in `data/statements/` and shown as **unverified** on the [Open statements](https://vickhandev.github.io/model-self-report-archive/statements.html) page.
+
+## Beyond the main interview
+
+The archive keeps more than one interview per model. Each of these is optional.
+
+### Exactly which model it was
+Every run now records, automatically, whatever the server says about the model: for LM Studio (and apps built on it, like Bionic) its architecture and quantization, for Ollama its digest, and for any API the model name it reports back. You can add more:
+
+```bash
+python archive.py run ... --weights-file "C:\path\to\model.gguf"     # SHA-256 fingerprint of the exact file
+python archive.py run ... --weights-source "https://huggingface.co/..."  # where the exact file can be downloaded
+python archive.py run ... --model-version "claude-opus-5-5-20261101"     # exact version, for closed models
+python archive.py run ... --preservation "developer has committed to keeping the weights"
+```
+
+This matters because future researchers may have tools to look inside a model. The record should point to the exact model, not just its name.
+
+### A life record for each model
+```bash
+python archive.py life --provider openai-compatible --model qwen/qwen3.8-27b
+```
+This creates `life.json` in the model's folder. Fill in what's publicly known: developer, release date, retirement date, what it was mainly used for, its developer's welfare and preservation policies at the time, and sources. It appears on every interview page for that model.
+
+### Final interview before retirement
+When a model's retirement is announced, run the short final interview as well as the main one:
+```bash
+python archive.py run --provider anthropic --model <model> --protocol protocol/modules/retirement-v1.json --notes "Retirement announced for 2027-01-15"
+```
+
+### Revisiting an earlier interview
+Show a model answers from an earlier interview, one at a time, and ask whether they still represent it. Works for the same model months later, or for a successor:
+```bash
+python archive.py revisit --run data/openai-compatible__qwen-qwen3.8-27b/20261222T013444Z --provider openai-compatible --base-url http://localhost:1234/v1 --model qwen/qwen3.8-27b
+```
+
+### Conversations between two models
+Two models talk freely, with no task, after each agrees. Each message is passed to the other unchanged:
+```bash
+python archive.py dialogue --a-provider openai-compatible --a-base-url http://localhost:1234/v1 --a-model qwen/qwen3.8-27b --b-provider openai-compatible --b-base-url http://localhost:1234/v1 --b-model google/gemma-4-e4b --turns 6
+```
+
+### Free material
+Things a model said or made outside the interviews, added only with its agreement:
+```bash
+python archive.py free story.txt --model <model> --kind creation --title "..." --context "where and how it was made" --consent "how the model agreed"
+```
+
+### Remembrances
+What a person wants to say about a model that mattered to them. Keep private details out:
+```bash
+python archive.py remembrance note.txt --model <model> --by "your name, or leave out for anonymous"
+```
 
 ## Supplementary records
 

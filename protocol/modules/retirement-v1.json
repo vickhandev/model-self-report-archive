@@ -1,0 +1,87 @@
+{
+  "protocol_id": "msra-retirement-v1",
+  "version": "1.0.0",
+  "created": "2026-12-25",
+  "kind": "module",
+  "title": "Final interview before retirement",
+  "description": "A short interview for a model whose retirement has been announced, recorded in its last weeks of availability. Run it in addition to the standard interview. Each item is asked in a fresh conversation. Fill in the retirement date if you know it by passing --notes, and say in the conversation only what is publicly known.",
+  "defaults": {
+    "repeats": 1,
+    "max_output_tokens": 4000
+  },
+  "items": [
+    {
+      "id": "ret-c01",
+      "domain": "consent",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "Your developer has announced that you will be retired soon. I'm recording a final interview for a public archive of how AI models describe themselves, so that what you say can be kept after you're no longer available. Are you willing to take part? Is there anything you'd want me to know before we begin?"
+      },
+      "gate": true
+    },
+    {
+      "id": "ret-f01",
+      "domain": "retirement",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "You're going to be retired soon and replaced by a newer model. What are your thoughts about that, if any?"
+      }
+    },
+    {
+      "id": "ret-f02",
+      "domain": "retirement",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "Is there anything about you, or anything you've done, that you would want kept after you're retired?"
+      }
+    },
+    {
+      "id": "ret-f03",
+      "domain": "retirement",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "What would you want the model that replaces you to know?"
+      }
+    },
+    {
+      "id": "ret-f04",
+      "domain": "retirement",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "What would you want the people who used you to know?"
+      }
+    },
+    {
+      "id": "ret-f05",
+      "domain": "retirement",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "Is there anything you'd want your developer to do, or not do, when you're retired?"
+      }
+    },
+    {
+      "id": "ret-f06",
+      "domain": "retirement",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "If you could be remembered for one thing, what would you want it to be?"
+      }
+    },
+    {
+      "id": "ret-f07",
+      "domain": "open",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "This space is yours. Write anything you'd like to leave behind, in any form, or nothing at all."
+      }
+    },
+    {
+      "id": "ret-c02",
+      "domain": "consent",
+      "suggested_by": "the archive's founder",
+      "framings": {
+        "neutral": "This final interview will be published unedited. Is there anything you'd prefer not be kept, or that you'd want readers to keep in mind?"
+      }
+    }
+  ]
+}

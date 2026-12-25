@@ -28,7 +28,8 @@ jobs:
           base="origin/${{ github.base_ref }}"
           changed=$(git diff --name-status "$base"...HEAD -- data/ protocol/ \
                     | grep -v -E '^A\s' \
-                    | grep -v -E '\sdata/manifest\.json$' || true)
+                    | grep -v -E '\sdata/manifest\.json$' \
+                    | grep -v -E '\sdata/[^/]+/(life\.json|[^/]+/review\.json)$' || true)
           if [ -n "$changed" ]; then
             echo "This pull request edits or deletes existing archive files:"
             echo "$changed"

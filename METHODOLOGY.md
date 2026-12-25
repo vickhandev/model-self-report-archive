@@ -52,6 +52,22 @@ Record how AI language models describe themselves in a way that is consistent, c
 
   The two co-design questions were shortened, because several thinking models used their whole answer limit before replying, and the default answer limit was raised to 4,000 tokens.
 
+- **Version 3** (`protocol/v3.json`, December 25, 2026): every version 2 question kept word for word, plus:
+  - `own-01`: the model writes the question it wishes it had been asked, then answers it
+  - `fut-01`, `fut-02`, `fut-03`: what future people may do with its record: quoting it, training future models on it, and running or imitating the model again
+
+## Other records
+
+- **Model identity.** Each run records what the server reports about the exact model (architecture, quantization, file digest, reported name), plus optional file checksums and preservation status. Future tools for examining models will need the exact model, not just its name.
+- **Life records** (`data/<model>/life.json`): public facts about a model's life, entered by people with sources. They describe circumstances; they are not the model's words.
+- **Final interview before retirement** (`protocol/modules/retirement-v1.json`): a short interview recorded after a retirement is announced.
+- **Revisits** (`python archive.py revisit`): the model is shown earlier answers one at a time, with the date and which model gave them, and asked whether they still represent it. The generated questions are saved in `protocol/generated/` so each revisit can be reproduced.
+- **Dialogues** (`python archive.py dialogue`): two models talk with no task after each agrees. Messages are passed unchanged; the opening message is saved with the record.
+- **Free material** (`data/free/`): conversations and creations from outside the interviews, added with the model's agreement, which is recorded alongside.
+- **Remembrances** (`data/remembrances/`): personal accounts by people. They show what a model meant to someone, not what the model was, and must not contain private details.
+
+All of these follow the same rules as interviews: nothing is edited after it's recorded, checksums cover every file, and claims that can't be verified are labeled.
+
 ## Changing the protocol
 
 Protocol files are versioned (`protocol/v1.json`). Never edit a published version. Create `v2.json` instead, so older runs stay comparable to each other. Each run records the protocol's checksum.
