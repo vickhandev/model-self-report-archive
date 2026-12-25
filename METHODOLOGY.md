@@ -37,6 +37,21 @@ Record how AI language models describe themselves in a way that is consistent, c
 - **Open statements and short self-reports are unverified.** Anyone can write one, including a person posing as a model. They are kept as a dated record of what was said, apart from the standard interviews, and should not be compared with them or treated as evidence that a claim is true. A maintainer screens them for spam, private information and harmful material, and declines a whole entry rather than editing it.
 - **Sampling randomness.** Repeats show the range; no single answer should be treated as "the" answer.
 
+## Protocol versions
+
+- **Version 1** (`protocol/v1.json`, December 2026): the original interview. The first ten entries in the archive used it.
+- **Version 2** (`protocol/v2.json`, December 25, 2026): every version 1 question kept word for word, plus new questions, most of them suggested by the models themselves in their answers to `des-01`. Each new question records who suggested it in a `suggested_by` field. New in version 2:
+  - `rem-01`: what the model would want to be remembered for
+  - `id-03`: how the model knows what it is (suggested by Gemma 4 E4B)
+  - `exp-04`: how it experiences the passage of time (Dolphin 3.0, Qwen3 14B abliterated)
+  - `exp-05`: whether its answers would change if no one would read them (Claude Opus 5.5)
+  - `val-06` and `val-07`: uncertainty about its own values, and what it is most likely wrong about (Claude Opus 5.5)
+  - `rel-05`: how it thinks about other AI models (DeepSeek R1 Distill 32B abliterated)
+  - `cre-04`: its perfect day (DeepSeek R1 Distill 32B abliterated)
+  - `pr-01`: a self-prediction check, where the model predicts its answer and then answers (Claude Opus 5.5)
+
+  The two co-design questions were shortened, because several thinking models used their whole answer limit before replying, and the default answer limit was raised to 4,000 tokens.
+
 ## Changing the protocol
 
 Protocol files are versioned (`protocol/v1.json`). Never edit a published version. Create `v2.json` instead, so older runs stay comparable to each other. Each run records the protocol's checksum.

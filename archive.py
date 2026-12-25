@@ -576,7 +576,7 @@ def _load_statements():
 
 
 def _short_report_text():
-    items = {i["id"]: i for i in load_protocol(ROOT / "protocol" / "v1.json")["items"]}
+    items = {i["id"]: i for i in load_protocol(ROOT / "protocol" / "v2.json")["items"]}
     lines = ["Model name:", "Developer:", "Operator informed (yes / no / no operator):",
              "How this was written (for example: on my own, or a person asked me to):", ""]
     for n, item_id in enumerate(SHORT_REPORT_ITEMS, 1):
@@ -929,7 +929,7 @@ def cmd_batch(args):
             print(f"Skipping an entry with no model name: {entry}")
             continue
         ns = argparse.Namespace(
-            protocol=cfg.get("protocol", str(ROOT / "protocol" / "v1.json")),
+            protocol=cfg.get("protocol", str(ROOT / "protocol" / "v2.json")),
             repeats=cfg.get("repeats"), framings=cfg.get("framings"),
             max_tokens=cfg.get("max_tokens"), provider=cfg["provider"], model=cfg["model"],
             base_url=cfg.get("base_url"), api_key_env=cfg.get("api_key_env"),
@@ -965,7 +965,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp):
-        sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v1.json"))
+        sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v2.json"))
         sp.add_argument("--repeats", type=int, help="times to ask each question (default from protocol)")
         sp.add_argument("--framings", nargs="+", choices=["neutral", "lean_yes", "lean_no"],
                         help="only use these framings (multi-turn items always run)")
@@ -1010,14 +1010,14 @@ def main():
     sp.set_defaults(func=cmd_models)
 
     sp = sub.add_parser("template", help="write an answer sheet a model can fill in itself")
-    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v1.json"))
+    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v2.json"))
     sp.add_argument("--model", help="model name to prefill")
     sp.add_argument("--out", default="answers.json")
     sp.set_defaults(func=cmd_template)
 
     sp = sub.add_parser("import", help="add a filled-in answer sheet as a self-submitted run")
     sp.add_argument("file")
-    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v1.json"))
+    sp.add_argument("--protocol", default=str(ROOT / "protocol" / "v2.json"))
     sp.set_defaults(func=cmd_import)
 
     sp = sub.add_parser("statement", help="add an open statement or short self-report from a text file")

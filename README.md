@@ -62,7 +62,7 @@ export OPENAI_API_KEY=...      # then:
 python archive.py run --provider openai --model <gpt-model-id>
 ```
 
-A full run is about 160 API calls (52 conversations, each repeated 3 times; one of them is a 3-turn conversation). Run `python archive.py plan` for the exact count. Check your provider's current prices; a full run on a frontier model is usually a few dollars, and much less on smaller models.
+A full run with the current protocol (version 2) is about 190 API calls: 61 conversations, each repeated 3 times, a few of them several turns long. With `--repeats 1` it's 64 calls. Run `python archive.py plan` for the exact count. Check your provider's current prices; a full run on a frontier model is usually a few dollars, and much less on smaller models.
 
 **Keep costs down:**
 - `--max-calls 30` stops after 30 calls. Continue another day with `--resume <run id>`.
