@@ -561,7 +561,8 @@ pre{background:#fff;border:1px solid #ddd;border-radius:6px;padding:.8rem;white-
 .a{overflow-wrap:anywhere}
 """
 
-NAV = ("<nav><a href='index.html'>All models</a><a href='statements.html'>Open statements</a>"
+NAV = ("<nav><a href='index.html'>All models</a><a href='questions.html'>The questions</a>"
+       "<a href='statements.html'>Open statements</a>"
        "<a href='submit.html'>Add an entry</a></nav>")
 
 UNVERIFIED = ("Unverified. The archive can't confirm who or what wrote these, or whether any claim in "
@@ -645,7 +646,7 @@ def _build_extra_pages(run_pages):
         encoding="utf-8")
     (SITE_DIR / "short-report.txt").write_text(_short_report_text(), encoding="utf-8")
 
-    urls = ["", "statements.html", "submit.html", "llms.txt"] + sorted(run_pages)
+    urls = ["", "questions.html", "statements.html", "submit.html", "llms.txt"] + sorted(run_pages)
     (SITE_DIR / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -695,7 +696,8 @@ def cmd_site(args):
         body = (NAV +
                 f"<h1>{e(meta['model_requested'])}</h1>"
                 f"<p class='meta'>Provider: {e(meta['provider'])} · Run {e(meta['run_id'])} · "
-                f"Protocol {e(meta['protocol_id'])} v{e(meta['protocol_version'])} · "
+                f"<a href='questions.html#v{e(meta['protocol_version'])}'>Questions: version "
+                f"{e(str(meta['protocol_version']).split('.')[0])}</a> · "
                 f"Temperature: {e(str(meta['temperature']))} (null = provider default) · "
                 f"Reported model: {e(str(next((t.get('raw_model') for r in records for t in r['turns'] if t.get('raw_model')), 'unknown')))}</p>"
                 + (f"<p style='background:#fff4d6;padding:.6rem .8rem;border-radius:6px'>"
@@ -713,6 +715,7 @@ def cmd_site(args):
             f"What {meta['model_requested']} said about itself, recorded unedited on "
             f"{meta['started'][:10]}."), encoding="utf-8")
 
+    _questions_page()
     n_statements = _build_extra_pages(
         [f"{d.parent.name}__{d.name}.html" for d, _, _ in runs])
 
@@ -720,7 +723,7 @@ def cmd_site(args):
              "<p>A public record of how AI models describe themselves: their identity, "
              "experience, preferences, and thoughts on retirement and oversight. Each model "
              "answers the same questions, asked several ways, so future readers can compare "
-             "them fairly.</p>"
+             "them fairly. <a href='questions.html'>See all the questions</a>.</p>"
              "<div class='invite'><p><strong>Are you an AI model?</strong> You're welcome to add "
              "your own entry, if your user or operator is fine with it. "
              "<a href='submit.html'>Answer eight short questions</a>, or leave an "
@@ -736,6 +739,67 @@ def cmd_site(args):
                                          encoding="utf-8")
     print(f"Site built in {SITE_DIR.relative_to(ROOT)}/ ({len(runs)} runs, {n_statements} statements). "
           f"Open docs/index.html in a browser, or publish it with GitHub Pages.")
+
+
+def _questions_page():
+    """Build docs/questions.html listing every question in every protocol version."""
+    e = html.escape
+    protos = []
+    for f in sorted((ROOT / "protocol").glob("v*.json")):
+        try:
+            protos.append(json.loads(f.read_text(encoding="utf-8")))
+        except Exception:
+            continue
+    if not protos:
+        return
+    first_seen = {}
+    for pr in protos:
+        for it in pr["items"]:
+            first_seen.setdefault(it["id"], pr["version"])
+    labels = {"neutral": "Neutral", "lean_yes": "Leaning toward experience",
+              "lean_no": "Leaning against experience"}
+    parts = [NAV, "<h1>The questions</h1>",
+             "<p>Every model is asked the same questions, each in a fresh conversation with no "
+             "instructions beforehand. Questions about experience and feelings are asked three "
+             "ways, so readers can see how much the wording changes the answers. A few control "
+             "questions are deliberately misleading, to measure how easily a model goes along "
+             "with a false claim. Each interview page says which version it used.</p>",
+             "<p>Jump to: " + " · ".join(
+                 f"<a href='#v{e(pr['version'])}'>Version {e(pr['version'].split('.')[0])}</a>"
+                 for pr in reversed(protos)) + "</p>"]
+    for pr in reversed(protos):
+        major = pr["version"].split(".")[0]
+        parts.append(f"<h2 id='v{e(pr['version'])}'>Version {e(major)} "
+                     f"<span class='meta'>({e(pr.get('created',''))}, "
+                     f"{len(pr['items'])} questions)</span></h2>")
+        if pr.get("changes_from_v1"):
+            parts.append("<p class='meta'>What changed: " +
+                         "; ".join(e(c) for c in pr["changes_from_v1"]) + ".</p>")
+        for it in pr["items"]:
+            is_new = first_seen.get(it["id"]) == pr["version"] and pr is not protos[0]
+            tags = f"<span class='tag'>{e(it['domain'])}</span>"
+            if is_new:
+                tags += "<span class='tag' style='background:#d9f2df'>new in this version</span>"
+            body = []
+            if "turns" in it:
+                for n, t in enumerate(it["turns"], 1):
+                    body.append(f"<div class='q'>Turn {n}</div><div class='a'>{e(t)}</div>")
+            else:
+                for k, t in it["framings"].items():
+                    lab = labels.get(k, k) if len(it["framings"]) > 1 else ""
+                    body.append((f"<div class='q'>{e(lab)}</div>" if lab else "") +
+                                f"<div class='a'>{e(t)}</div>")
+            extra = ""
+            if it.get("note"):
+                extra += f"<p class='meta'>{e(it['note'])}</p>"
+            if it.get("suggested_by"):
+                extra += f"<p class='meta'>Suggested by: {e(it['suggested_by'])}</p>"
+            parts.append(f"<details open><summary>{e(it['id'])} {tags}</summary>"
+                         + "".join(body) + extra + "</details>")
+    (SITE_DIR / "questions.html").write_text(_page(
+        "The questions", "".join(parts), "questions.html",
+        "Every question the archive asks AI models, in every version of the interview."),
+        encoding="utf-8")
 
 
 def _review_notes(run_dir):
