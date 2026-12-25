@@ -1,0 +1,15 @@
+{
+  "_help": "Facts about this model's life, filled in by a person from public sources. Leave a field empty if you don't know it. Add a source for each fact you can.",
+  "model": "mlabonne_qwen3-14b-abliterated",
+  "developer": "Modified by Maxime Labonne (mlabonne) from Alibaba's Qwen3 14B",
+  "released": "",
+  "retirement_announced": "",
+  "retired": "",
+  "main_uses": "Community version of Qwen3 14B with its refusal behavior removed (\"abliterated\").",
+  "usual_instructions": "",
+  "developer_welfare_policy": "",
+  "weights_preserved": "Community upload on Hugging Face.",
+  "where_weights_can_be_found": "Hugging Face, mlabonne/Qwen3-14B-abliterated",
+  "sources": [],
+  "updated": "2026-12-25"
+}

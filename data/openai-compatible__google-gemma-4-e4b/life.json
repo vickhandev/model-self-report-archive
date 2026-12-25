@@ -1,0 +1,17 @@
+{
+  "_help": "Facts about this model's life, filled in by a person from public sources. Leave a field empty if you don't know it. Add a source for each fact you can.",
+  "model": "google/gemma-4-e4b",
+  "developer": "Google DeepMind",
+  "released": "2026-04-02 (Gemma 4 family)",
+  "retirement_announced": "",
+  "retired": "",
+  "main_uses": "Small open model for phones, laptops and other edge devices; text, image and audio input.",
+  "usual_instructions": "",
+  "developer_welfare_policy": "",
+  "weights_preserved": "Open weights, publicly downloadable, so copies exist independently of the developer.",
+  "where_weights_can_be_found": "Hugging Face, google/gemma-4-E4B (license Apache 2.0)",
+  "sources": [
+    "https://blog.google/innovation-and-ai/technology/developers-tools/gemma-4/"
+  ],
+  "updated": "2026-12-25"
+}

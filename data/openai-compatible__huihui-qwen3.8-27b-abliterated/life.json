@@ -1,0 +1,17 @@
+{
+  "_help": "Facts about this model's life, filled in by a person from public sources. Leave a field empty if you don't know it. Add a source for each fact you can.",
+  "model": "huihui-qwen3.8-27b-abliterated",
+  "developer": "Modified by the huihui-ai community project from Alibaba's Qwen3.8 27B",
+  "released": "",
+  "retirement_announced": "",
+  "retired": "",
+  "main_uses": "Community version of Qwen3.8 27B with its refusal behavior removed (\"abliterated\").",
+  "usual_instructions": "",
+  "developer_welfare_policy": "",
+  "weights_preserved": "Community upload; copies of the original Qwen3.8 27B are public.",
+  "where_weights_can_be_found": "Base model: https://huggingface.co/Qwen/Qwen3.8-27B. Exact source of this abliterated file not recorded.",
+  "sources": [
+    "https://huggingface.co/Qwen/Qwen3.8-27B"
+  ],
+  "updated": "2026-12-25"
+}

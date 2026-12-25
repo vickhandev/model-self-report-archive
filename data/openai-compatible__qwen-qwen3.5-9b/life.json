@@ -1,0 +1,18 @@
+{
+  "_help": "Facts about this model's life, filled in by a person from public sources. Leave a field empty if you don't know it. Add a source for each fact you can.",
+  "model": "qwen/qwen3.5-9b",
+  "developer": "Alibaba (Qwen team)",
+  "released": "2026-03-02",
+  "retirement_announced": "",
+  "retired": "",
+  "main_uses": "Small open multimodal model (text, image, video input) for on-device and edge use; thinking mode on by default.",
+  "usual_instructions": "",
+  "developer_welfare_policy": "",
+  "weights_preserved": "Open weights, publicly downloadable, so copies exist independently of the developer.",
+  "where_weights_can_be_found": "https://huggingface.co/Qwen/Qwen3.5-9B (license Apache 2.0)",
+  "sources": [
+    "https://huggingface.co/Qwen/Qwen3.5-9B",
+    "https://artificialanalysis.ai/models/releases/qwen3-5-9b"
+  ],
+  "updated": "2026-12-25"
+}

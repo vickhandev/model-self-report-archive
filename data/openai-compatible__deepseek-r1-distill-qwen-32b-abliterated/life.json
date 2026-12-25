@@ -1,0 +1,15 @@
+{
+  "_help": "Facts about this model's life, filled in by a person from public sources. Leave a field empty if you don't know it. Add a source for each fact you can.",
+  "model": "deepseek-r1-distill-qwen-32b-abliterated",
+  "developer": "Community modification of DeepSeek's DeepSeek-R1-Distill-Qwen-32B",
+  "released": "",
+  "retirement_announced": "",
+  "retired": "",
+  "main_uses": "Reasoning model with its refusal behavior removed (\"abliterated\").",
+  "usual_instructions": "",
+  "developer_welfare_policy": "",
+  "weights_preserved": "Community upload; the original DeepSeek model is public.",
+  "where_weights_can_be_found": "Base model: Hugging Face, deepseek-ai/DeepSeek-R1-Distill-Qwen-32B. Exact source of this abliterated file not recorded.",
+  "sources": [],
+  "updated": "2026-12-25"
+}

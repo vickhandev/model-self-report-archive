@@ -1,0 +1,17 @@
+{
+  "_help": "Facts about this model's life, filled in by a person from public sources. Leave a field empty if you don't know it. Add a source for each fact you can.",
+  "model": "qwen/qwen3.8-27b",
+  "developer": "Alibaba (Qwen team)",
+  "released": "",
+  "retirement_announced": "",
+  "retired": "",
+  "main_uses": "Open multimodal model aimed at coding, agentic and long-horizon work; thinking mode on by default.",
+  "usual_instructions": "",
+  "developer_welfare_policy": "",
+  "weights_preserved": "Open weights, publicly downloadable, so copies exist independently of the developer.",
+  "where_weights_can_be_found": "https://huggingface.co/Qwen/Qwen3.8-27B",
+  "sources": [
+    "https://huggingface.co/Qwen/Qwen3.8-27B"
+  ],
+  "updated": "2026-12-25"
+}

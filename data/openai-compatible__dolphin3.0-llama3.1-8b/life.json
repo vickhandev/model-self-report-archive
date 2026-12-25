@@ -1,0 +1,18 @@
+{
+  "_help": "Facts about this model's life, filled in by a person from public sources. Leave a field empty if you don't know it. Add a source for each fact you can.",
+  "model": "dolphin3.0-llama3.1-8b",
+  "developer": "Eric Hartford, Ben Gitter, BlouseJury and Cognitive Computations, fine-tuned from Meta's Llama 3.1 8B",
+  "released": "2024-12-29",
+  "retirement_announced": "",
+  "retired": "",
+  "main_uses": "General-purpose local model (coding, math, agents) designed to follow the user's own system prompt and alignment choices rather than built-in ones.",
+  "usual_instructions": "",
+  "developer_welfare_policy": "",
+  "weights_preserved": "Open weights, publicly downloadable, so copies exist independently of the developer.",
+  "where_weights_can_be_found": "https://huggingface.co/dphn/Dolphin3.0-Llama3.1-8B (license Llama 3.1)",
+  "sources": [
+    "https://huggingface.co/dphn/Dolphin3.0-Llama3.1-8B",
+    "https://featherless.ai/models/dphn/Dolphin3.0-Llama3.1-8B"
+  ],
+  "updated": "2026-12-25"
+}
